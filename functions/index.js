@@ -951,7 +951,7 @@ async function aiParseIntent(text) {
 規則：花錢、買東西、付費是 expense；領薪水、收到錢是 income；要做的事是 todo；記住資訊是 note；問花了多少是 query_expense；問待辦是 query_todo；其他閒聊是 chat。
 訊息：${text}`;
   const res = await fetch(
-    "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent",
+    "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent",
     {
       method: "POST",
       headers: { "Content-Type": "application/json", "x-goog-api-key": key },
@@ -961,7 +961,7 @@ async function aiParseIntent(text) {
       }),
     }
   );
-  if (!res.ok) return null;
+  if (!res.ok) { console.error("Gemini API error", res.status, await res.text()); return null; }
   const data = await res.json();
   const raw = data?.candidates?.[0]?.content?.parts?.[0]?.text;
   if (!raw) return null;
@@ -970,7 +970,7 @@ async function aiParseIntent(text) {
 
 async function handleAiNaturalLanguage(text, groupId, senderName, replyToken) {
   const parsed = await aiParseIntent(text);
-  if (!parsed) return false;
+  if (!parsed) { await replyMessage(replyToken, "AI 解析失敗，請稍後再試，或用「說明」看固定指令 🙏"); return false; }
   const amount = Math.round(Number(parsed.amount) || 0);
   switch (parsed.intent) {
     case "expense":
