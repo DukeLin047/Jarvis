@@ -951,7 +951,7 @@ async function aiParseIntent(text) {
 規則：花錢、買東西、付費是 expense；領薪水、收到錢是 income；要做的事是 todo；記住資訊是 note；問花了多少是 query_expense；問待辦是 query_todo；其他閒聊是 chat。
 訊息：${text}`;
   const res = await fetch(
-    "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent",
+    "https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent",
     {
       method: "POST",
       headers: { "Content-Type": "application/json", "x-goog-api-key": key },
