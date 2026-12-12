@@ -2,7 +2,7 @@
   "name": "functions",
   "description": "家庭小管家 LINE Bot",
   "engines": {
-    "node": "20"
+    "node": "22"
   },
   "main": "index.js",
   "dependencies": {
