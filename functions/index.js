@@ -937,6 +937,72 @@ exports.setupRichMenu = onRequest(async (req, res) => {
   }
 });
 
+
+// ---------- AI 自然語言 ----------
+// 需要環境變數 GEMINI_API_KEY（Google AI Studio 免費申請）。
+// 沒有設定金鑰時自動略過，原有指令照常運作。
+
+async function aiParseIntent(text) {
+  const key = process.env.GEMINI_API_KEY;
+  if (!key) return null;
+  const prompt = `你是家庭記帳助手的意圖解析器。把使用者訊息解析成 JSON，只輸出 JSON，不要其他文字。
+可用類別：${CATEGORIES.join("、")}。
+格式：{"intent":"expense|income|todo|note|query_expense|query_todo|chat","category":"類別或空字串","item":"項目名稱","amount":金額數字或0,"content":"待辦或備忘內容","reply":"intent 為 chat 時的簡短回覆"}
+規則：花錢、買東西、付費是 expense；領薪水、收到錢是 income；要做的事是 todo；記住資訊是 note；問花了多少是 query_expense；問待辦是 query_todo；其他閒聊是 chat。
+訊息：${text}`;
+  const res = await fetch(
+    "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent",
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-goog-api-key": key },
+      body: JSON.stringify({
+        contents: [{ parts: [{ text: prompt }] }],
+        generationConfig: { responseMimeType: "application/json", temperature: 0 },
+      }),
+    }
+  );
+  if (!res.ok) return null;
+  const data = await res.json();
+  const raw = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+  if (!raw) return null;
+  try { return JSON.parse(raw); } catch (e) { return null; }
+}
+
+async function handleAiNaturalLanguage(text, groupId, senderName, replyToken) {
+  const parsed = await aiParseIntent(text);
+  if (!parsed) return false;
+  const amount = Math.round(Number(parsed.amount) || 0);
+  switch (parsed.intent) {
+    case "expense":
+      if (!parsed.item || amount <= 0) return false;
+      await handleAddExpense(`${parsed.category || ""} ${parsed.item} ${amount}`.trim(), groupId, senderName, replyToken);
+      return true;
+    case "income":
+      if (!parsed.item || amount <= 0) return false;
+      await handleAddIncome(`${parsed.item} ${amount}`, groupId, senderName, replyToken);
+      return true;
+    case "todo":
+      if (!parsed.content) return false;
+      await handleAddTodo(parsed.content, groupId, senderName, replyToken);
+      return true;
+    case "note":
+      if (!parsed.content) return false;
+      await handleAddNote(parsed.content, groupId, senderName, replyToken);
+      return true;
+    case "query_expense":
+      await handleQueryExpense("", groupId, replyToken);
+      return true;
+    case "query_todo":
+      await handleQueryTodo(groupId, replyToken);
+      return true;
+    case "chat":
+      if (parsed.reply) { await replyMessage(replyToken, parsed.reply); return true; }
+      return false;
+    default:
+      return false;
+  }
+}
+
 // ---------- 主 webhook ----------
 
 exports.lineWebhook = onRequest(async (req, res) => {
@@ -1014,6 +1080,10 @@ exports.lineWebhook = onRequest(async (req, res) => {
           await handleSetReminder(text.slice(2).trim(), groupId, replyToken);
         } else if (text === "說明" || text === "功能" || text.toLowerCase() === "help") {
           await replyMessages(replyToken, [HELP_TEXT_1, HELP_TEXT_2]);
+        } else {
+          // 不符合固定指令格式時，交給 AI 自然語言解析
+          const senderName = await getDisplayName(event.source);
+          await handleAiNaturalLanguage(text, groupId, senderName, replyToken);
         }
       } catch (err) {
         console.error(err);
