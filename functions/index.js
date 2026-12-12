@@ -944,7 +944,7 @@ exports.setupRichMenu = onRequest(async (req, res) => {
 
 async function aiParseIntent(text) {
   const key = process.env.GEMINI_API_KEY;
-  if (!key) return null;
+  if (!key) return { error: "no_key" };
   const prompt = `你是家庭記帳助手的意圖解析器。把使用者訊息解析成 JSON，只輸出 JSON，不要其他文字。
 可用類別：${CATEGORIES.join("、")}。
 格式：{"intent":"expense|income|todo|note|query_expense|query_todo|chat","category":"類別或空字串","item":"項目名稱","amount":金額數字或0,"content":"待辦或備忘內容","reply":"intent 為 chat 時的簡短回覆"}
@@ -961,16 +961,16 @@ async function aiParseIntent(text) {
       }),
     }
   );
-  if (!res.ok) { console.error("Gemini API error", res.status, await res.text()); return null; }
+  if (!res.ok) { const t = await res.text(); console.error("Gemini API error", res.status, t); return { error: "http_" + res.status }; }
   const data = await res.json();
   const raw = data?.candidates?.[0]?.content?.parts?.[0]?.text;
-  if (!raw) return null;
-  try { return JSON.parse(raw); } catch (e) { return null; }
+  if (!raw) return { error: "empty" };
+  try { return JSON.parse(raw); } catch (e) { return { error: "bad_json" }; }
 }
 
 async function handleAiNaturalLanguage(text, groupId, senderName, replyToken) {
   const parsed = await aiParseIntent(text);
-  if (!parsed) { await replyMessage(replyToken, "AI 解析失敗，請稍後再試，或用「說明」看固定指令 🙏"); return false; }
+  if (!parsed || parsed.error) { await replyMessage(replyToken, "AI 解析失敗（" + (parsed?.error || "unknown") + "），請稍後再試，或用「說明」看固定指令 🙏"); return false; }
   const amount = Math.round(Number(parsed.amount) || 0);
   switch (parsed.intent) {
     case "expense":
