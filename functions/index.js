@@ -121,6 +121,57 @@ const phase1 = require("./phase1")({
   db, admin, replyQuick, taipeiNow, formatDate, yearMonthOf,
 });
 
+// ---------- 第二階段：萬用收件匣（語音/照片）/ 全域搜尋 ----------
+
+async function downloadLineContent(messageId) {
+  const res = await fetch(`https://api-data.line.me/v2/bot/message/${messageId}/content`, {
+    headers: { Authorization: `Bearer ${LINE_CHANNEL_ACCESS_TOKEN}` },
+  });
+  if (!res.ok) return null;
+  const buf = Buffer.from(await res.arrayBuffer());
+  return {
+    mimeType: res.headers.get("content-type") || "application/octet-stream",
+    base64: buf.toString("base64"),
+    size: buf.length,
+  };
+}
+
+async function geminiParseMedia(mimeType, base64, messageType) {
+  const key = process.env.GEMINI_API_KEY;
+  if (!key) return { error: "no_key" };
+  const kind = messageType === "audio" ? "語音" : "照片";
+  const prompt = `你是家庭記帳助手的辨識引擎。使用者傳了一${messageType === "audio" ? "段" : "張"}${kind}，請辨識後只輸出 JSON，不要其他文字。
+可用類別：${CATEGORIES.join("、")}。
+格式：{"intent":"expense|income|todo|note|shopping|chat","category":"類別或空字串","item":"項目名稱","amount":金額數字或0,"content":"待辦或備忘內容","transcript":"語音逐字稿，或照片文字重點","reply":"intent 為 chat 時的簡短回覆"}
+規則：語音先轉成文字再判斷；收據/發票照片抓總金額與店家或品項，是 expense；東西快沒了、要買但還沒買是 shopping（item 填物品名）；已花錢是 expense；收到錢是 income；要做的事是 todo（content 保留日期文字）；記住資訊是 note；金額看不清楚或沒有就填 0，絕對不要編造；無法歸類是 chat。`;
+  const res = await fetch(
+    "https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent",
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-goog-api-key": key },
+      body: JSON.stringify({
+        contents: [{
+          parts: [
+            { text: prompt },
+            { inline_data: { mime_type: mimeType, data: base64 } },
+          ],
+        }],
+        generationConfig: { responseMimeType: "application/json", temperature: 0 },
+      }),
+    }
+  );
+  if (!res.ok) { const t = await res.text(); console.error("Gemini media error", res.status, t); return { error: "http_" + res.status }; }
+  const data = await res.json();
+  const raw = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+  if (!raw) return { error: "empty" };
+  try { return JSON.parse(raw); } catch (e) { return { error: "bad_json" }; }
+}
+
+const phase2 = require("./phase2")({
+  db, admin, replyQuick, replyMessage, taipeiNow, formatDate, yearMonthOf,
+  categories: CATEGORIES, geminiParseMedia, downloadLineContent,
+});
+
 async function phase1Route(text, event, replyToken) {
   const t = text.trim();
   const hit =
@@ -916,6 +967,14 @@ const HELP_TEXT_2 = `🏠 家庭小管家 使用說明 (2/2)
 【🌙 晚間清倉】
 ・晚間清倉 → 一次一項處理未完成待辦
 
+【📥 萬用收件匣】
+・直接傳語音或照片（例如收據）→ AI 辨識後按「確認」才記錄
+・也可以打字：「晚餐 280」「明天買尿布」
+
+【🔍 全域搜尋】
+・搜尋 尿布 → 查記帳/待辦/備忘/採買紀錄
+・或直接問：「上次尿布買多少」「下次回診哪天」
+
 💻 也可以打開網頁查看完整列表與統計圖表：
 https://dukelin047.github.io/Jarvis/`;
 
@@ -994,8 +1053,8 @@ async function aiParseIntent(text) {
   if (!key) return { error: "no_key" };
   const prompt = `你是家庭記帳助手的意圖解析器。把使用者訊息解析成 JSON，只輸出 JSON，不要其他文字。
 可用類別：${CATEGORIES.join("、")}。
-格式：{"intent":"expense|income|todo|note|shopping|query_expense|query_todo|chat","category":"類別或空字串","item":"項目名稱","amount":金額數字或0,"content":"待辦或備忘內容","reply":"intent 為 chat 時的簡短回覆"}
-規則：東西快沒了、要買但還沒買、提醒採買是 shopping（item 填物品名）；已經花錢買了、花錢、付費是 expense；領薪水、收到錢是 income；要做的事是 todo；記住資訊是 note；問花了多少是 query_expense；問待辦是 query_todo；其他閒聊是 chat。
+格式：{"intent":"expense|income|todo|note|shopping|query_expense|query_todo|search|chat","category":"類別或空字串","item":"項目名稱","amount":金額數字或0,"content":"待辦或備忘內容","keywords":["搜尋關鍵字"],"reply":"intent 為 chat 時的簡短回覆"}
+規則：東西快沒了、要買但還沒買、提醒採買是 shopping（item 填物品名）；已經花錢買了、花錢、付費是 expense；領薪水、收到錢是 income；要做的事是 todo；記住資訊是 note；問本月花了多少是 query_expense；問目前待辦清單是 query_todo；問過去某筆紀錄或某件事的日期（例如「上次尿布買多少」「佑佑下次回診哪天」「上次聚餐花多少」）是 search，keywords 抽出核心名詞（例如 ["尿布"]、["回診"]）；其他閒聊是 chat。
 訊息：${text}`;
   const res = await fetch(
     "https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent",
@@ -1046,6 +1105,9 @@ async function handleAiNaturalLanguage(text, groupId, senderName, replyToken) {
     case "query_todo":
       await handleQueryTodo(groupId, replyToken);
       return true;
+    case "search":
+      await phase2.search(parsed.keywords?.length ? parsed.keywords : text, groupId, replyToken);
+      return true;
     case "chat":
       if (parsed.reply) { await replyMessage(replyToken, parsed.reply); return true; }
       return false;
@@ -1076,7 +1138,22 @@ exports.lineWebhook = onRequest(async (req, res) => {
         const groupId = getGroupId(event.source);
         try {
           const senderName = await getDisplayName(event.source);
-          await phase1.routePostback(event.postback.data, groupId, senderName, event.replyToken);
+          const handled = await phase1.routePostback(event.postback.data, groupId, senderName, event.replyToken);
+          if (!handled) await phase2.routePostback(event.postback.data, groupId, senderName, event.replyToken);
+        } catch (err) {
+          console.error(err);
+          await replyMessage(event.replyToken, "發生錯誤，請稍後再試 🙏");
+        }
+        return;
+      }
+      if (event.type === "message" && (event.message.type === "audio" || event.message.type === "image")) {
+        // 萬用收件匣：語音 / 照片辨識後先確認再記錄
+        try {
+          const senderName = await getDisplayName(event.source);
+          await phase2.handleMedia(
+            event.message.type, event.message.id,
+            getGroupId(event.source), senderName, event.replyToken
+          );
         } catch (err) {
           console.error(err);
           await replyMessage(event.replyToken, "發生錯誤，請稍後再試 🙏");
@@ -1140,6 +1217,8 @@ exports.lineWebhook = onRequest(async (req, res) => {
           await handleAddNote(text.slice(2).trim(), groupId, senderName, replyToken);
         } else if (text.startsWith("提醒")) {
           await handleSetReminder(text.slice(2).trim(), groupId, replyToken);
+        } else if (await phase2.routeText(text, groupId, await getDisplayName(event.source), replyToken)) {
+          // 全域搜尋（搜尋 關鍵字）
         } else if (await phase1Route(text, event, replyToken)) {
           // 已由第一階段功能處理（採買清單 / 今日作戰板 / 晚間清倉）
         } else if (text === "說明" || text === "功能" || text.toLowerCase() === "help") {
