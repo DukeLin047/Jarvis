@@ -96,6 +96,42 @@ function getGroupId(source) {
   return source.groupId || source.roomId || source.userId;
 }
 
+// ---------- 第一階段：採買清單 / 今日作戰板 / 晚間清倉 ----------
+
+async function replyQuick(replyToken, text, buttons) {
+  const items = (buttons || []).slice(0, 13).map((b) => ({
+    type: "action",
+    action: b.data.startsWith("text:")
+      ? { type: "message", label: b.label.slice(0, 20), text: b.data.slice(5) }
+      : { type: "postback", label: b.label.slice(0, 20), data: b.data, displayText: b.displayText || b.label },
+  }));
+  const message = { type: "text", text: text.slice(0, 4900) };
+  if (items.length > 0) message.quickReply = { items };
+  await fetch("https://api.line.me/v2/bot/message/reply", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${LINE_CHANNEL_ACCESS_TOKEN}`,
+    },
+    body: JSON.stringify({ replyToken, messages: [message] }),
+  });
+}
+
+const phase1 = require("./phase1")({
+  db, admin, replyQuick, taipeiNow, formatDate, yearMonthOf,
+});
+
+async function phase1Route(text, event, replyToken) {
+  const t = text.trim();
+  const hit =
+    ["今日","作戰板","今日作戰板","清倉","晚間清倉","採買","採買清單","購物清單","常買","常買清單"].includes(t) ||
+    /^加入採買\s*.+$/.test(t) || /^採買\s+.+$/.test(t) || /^(?:已買|買好)\s+.+$/.test(t);
+  if (!hit) return false;
+  const groupId = getGroupId(event.source);
+  const senderName = await getDisplayName(event.source);
+  return phase1.routeText(text, groupId, senderName, replyToken);
+}
+
 // ---------- 記帳（支出） ----------
 
 function parseExpense(text) {
@@ -869,6 +905,17 @@ const HELP_TEXT_2 = `🏠 家庭小管家 使用說明 (2/2)
 ・提醒 關閉 → 關閉
 ・提醒 → 查看目前設定
 
+【🛒 採買清單】
+・採買 尿布 → 加入清單（或直接說「尿布快沒了」）
+・採買清單 → 查看，點按鈕勾選已買
+・常買 → 買過的東西一鍵再加入
+
+【🛡️ 今日作戰板】
+・今日作戰板 → 待辦+備忘+預算剩餘+今天花費一則看完
+
+【🌙 晚間清倉】
+・晚間清倉 → 一次一項處理未完成待辦
+
 💻 也可以打開網頁查看完整列表與統計圖表：
 https://dukelin047.github.io/Jarvis/`;
 
@@ -947,8 +994,8 @@ async function aiParseIntent(text) {
   if (!key) return { error: "no_key" };
   const prompt = `你是家庭記帳助手的意圖解析器。把使用者訊息解析成 JSON，只輸出 JSON，不要其他文字。
 可用類別：${CATEGORIES.join("、")}。
-格式：{"intent":"expense|income|todo|note|query_expense|query_todo|chat","category":"類別或空字串","item":"項目名稱","amount":金額數字或0,"content":"待辦或備忘內容","reply":"intent 為 chat 時的簡短回覆"}
-規則：花錢、買東西、付費是 expense；領薪水、收到錢是 income；要做的事是 todo；記住資訊是 note；問花了多少是 query_expense；問待辦是 query_todo；其他閒聊是 chat。
+格式：{"intent":"expense|income|todo|note|shopping|query_expense|query_todo|chat","category":"類別或空字串","item":"項目名稱","amount":金額數字或0,"content":"待辦或備忘內容","reply":"intent 為 chat 時的簡短回覆"}
+規則：東西快沒了、要買但還沒買、提醒採買是 shopping（item 填物品名）；已經花錢買了、花錢、付費是 expense；領薪水、收到錢是 income；要做的事是 todo；記住資訊是 note；問花了多少是 query_expense；問待辦是 query_todo；其他閒聊是 chat。
 訊息：${text}`;
   const res = await fetch(
     "https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent",
@@ -989,6 +1036,10 @@ async function handleAiNaturalLanguage(text, groupId, senderName, replyToken) {
       if (!parsed.content) return false;
       await handleAddNote(parsed.content, groupId, senderName, replyToken);
       return true;
+    case "shopping":
+      if (!parsed.item) return false;
+      await phase1.addShopping(parsed.item, groupId, senderName, replyToken);
+      return true;
     case "query_expense":
       await handleQueryExpense("", groupId, replyToken);
       return true;
@@ -1021,6 +1072,17 @@ exports.lineWebhook = onRequest(async (req, res) => {
 
   await Promise.all(
     events.map(async (event) => {
+      if (event.type === "postback") {
+        const groupId = getGroupId(event.source);
+        try {
+          const senderName = await getDisplayName(event.source);
+          await phase1.routePostback(event.postback.data, groupId, senderName, event.replyToken);
+        } catch (err) {
+          console.error(err);
+          await replyMessage(event.replyToken, "發生錯誤，請稍後再試 🙏");
+        }
+        return;
+      }
       if (event.type !== "message" || event.message.type !== "text") return;
 
       const text = event.message.text.trim();
@@ -1078,6 +1140,8 @@ exports.lineWebhook = onRequest(async (req, res) => {
           await handleAddNote(text.slice(2).trim(), groupId, senderName, replyToken);
         } else if (text.startsWith("提醒")) {
           await handleSetReminder(text.slice(2).trim(), groupId, replyToken);
+        } else if (await phase1Route(text, event, replyToken)) {
+          // 已由第一階段功能處理（採買清單 / 今日作戰板 / 晚間清倉）
         } else if (text === "說明" || text === "功能" || text.toLowerCase() === "help") {
           await replyMessages(replyToken, [HELP_TEXT_1, HELP_TEXT_2]);
         } else {
