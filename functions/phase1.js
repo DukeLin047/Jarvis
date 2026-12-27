@@ -8,6 +8,9 @@
 module.exports = function createPhase1(deps) {
   const { db, admin, replyQuick, taipeiNow, formatDate, yearMonthOf } = deps;
   const FV = () => admin.firestore.FieldValue;
+  const normActor = (a) =>
+    typeof a === "string" ? { id: "", name: a } : a && a.name ? a : { id: "", name: "未標記" };
+  const creatorLabel = (d) => `👤 ${d?.createdByName || d?.sender || "未標記"}`;
 
   const btn = (label, data) => ({
     label: label.length > 20 ? label.slice(0, 19) + "…" : label,
@@ -65,7 +68,7 @@ module.exports = function createPhase1(deps) {
       text += "🛒 採買清單是空的，補給都備齊囉 🎉\n要加東西傳「採買 尿布」就好";
     } else {
       text += `🛒 採買清單（還要買 ${pending.length} 項）\n`;
-      text += pending.map((d, i) => `${i + 1}. ${d.data.item}`).join("\n");
+      text += pending.map((d, i) => `${i + 1}. ${d.data.item}（${creatorLabel(d.data)}）`).join("\n");
       text += "\n\n買到哪項就點哪項 👇";
     }
     const buttons = pending
@@ -75,7 +78,8 @@ module.exports = function createPhase1(deps) {
     await replyQuick(replyToken, text, buttons.slice(0, 13));
   }
 
-  async function addShopping(item, groupId, senderName, replyToken) {
+  async function addShopping(item, groupId, actor, replyToken) {
+    actor = normActor(actor);
     item = item.trim();
     if (!item) {
       await replyQuick(replyToken, "格式：採買 物品\n例如：採買 尿布", []);
@@ -93,7 +97,7 @@ module.exports = function createPhase1(deps) {
     if (bought) {
       await bought.ref.update({
         done: false,
-        sender: senderName,
+        sender: actor.name, createdById: actor.id || "", createdByName: actor.name,
         timestamp: FV().serverTimestamp(),
       });
     } else {
@@ -102,14 +106,15 @@ module.exports = function createPhase1(deps) {
         item,
         done: false,
         buyCount: 0,
-        sender: senderName,
+        sender: actor.name, createdById: actor.id || "", createdByName: actor.name,
         timestamp: FV().serverTimestamp(),
       });
     }
-    await showShopping(groupId, replyToken, `已加入採買 ✅「${item}」`);
+    await showShopping(groupId, replyToken, `已加入採買 ✅「${item}」👤 ${actor.name}`);
   }
 
-  async function markBoughtByKeyword(keyword, groupId, senderName, replyToken) {
+  async function markBoughtByKeyword(keyword, groupId, actor, replyToken) {
+    actor = normActor(actor);
     const docs = await fetchDocs("shopping", groupId);
     const target = docs
       .filter((d) => !d.data.done && (d.data.item || "").includes(keyword))
@@ -120,11 +125,11 @@ module.exports = function createPhase1(deps) {
     }
     await target.ref.update({
       done: true,
-      boughtBy: senderName,
+      boughtBy: actor.name, completedById: actor.id || "", completedByName: actor.name,
       boughtAt: FV().serverTimestamp(),
       buyCount: FV().increment(1),
     });
-    await showShopping(groupId, replyToken, `買好了 ✅「${target.data.item}」`);
+    await showShopping(groupId, replyToken, `買好了 ✅「${target.data.item}」👤 ${actor.name} 買的`);
   }
 
   async function showFrequent(groupId, replyToken) {
@@ -178,7 +183,7 @@ module.exports = function createPhase1(deps) {
                 : d.data.dueMonth
                   ? ` (${d.data.dueMonth}/${d.data.dueDay})`
                   : "";
-            return `${i + 1}. ${d.data.content}${due}`;
+            return `${i + 1}. ${d.data.content}${due}（${creatorLabel(d.data)}）`;
           })
           .join("\n");
       if (todos.length > 5) text += `\n…還有 ${todos.length - 5} 項，傳「查待辦」看全部`;
@@ -188,7 +193,7 @@ module.exports = function createPhase1(deps) {
     text +=
       recentNotes.length === 0
         ? "\n（還沒有備忘）"
-        : "\n" + recentNotes.map((d) => `・${d.data.content}`).join("\n");
+        : "\n" + recentNotes.map((d) => `・${d.data.content}（${creatorLabel(d.data)}）`).join("\n");
 
     const budgets =
       settingsDoc && settingsDoc.exists ? settingsDoc.data().budgets || {} : {};
@@ -257,7 +262,7 @@ module.exports = function createPhase1(deps) {
     const due = cur.data.dueMonth ? `（${cur.data.dueMonth}/${cur.data.dueDay} 到期）` : "";
     const text =
       `🌙 晚間 2 分鐘清倉（還剩 ${remaining.length} 項）\n\n` +
-      `「${cur.data.content}」${due}\n\n` +
+      `「${cur.data.content}」${due}（${creatorLabel(cur.data)}）\n\n` +
       `💸 今天花費：$${todayTotal}\n${tomorrowDueText(todos)}`;
     const skipList = [...skip, cur.id].join(",");
     const buttons = [
@@ -271,7 +276,8 @@ module.exports = function createPhase1(deps) {
 
   // ---------- 路由 ----------
 
-  async function routeText(text, groupId, senderName, replyToken) {
+  async function routeText(text, groupId, actor, replyToken) {
+    actor = normActor(actor);
     const t = text.trim();
     if (t === "今日" || t === "作戰板" || t === "今日作戰板") {
       await showBoard(groupId, replyToken);
@@ -291,12 +297,12 @@ module.exports = function createPhase1(deps) {
     }
     let m = t.match(/^加入採買\s*(.+)$/) || t.match(/^採買\s+(.+)$/);
     if (m) {
-      await addShopping(m[1], groupId, senderName, replyToken);
+      await addShopping(m[1], groupId, actor, replyToken);
       return true;
     }
     m = t.match(/^(?:已買|買好)\s+(.+)$/);
     if (m) {
-      await markBoughtByKeyword(m[1].trim(), groupId, senderName, replyToken);
+      await markBoughtByKeyword(m[1].trim(), groupId, actor, replyToken);
       return true;
     }
     return false;
@@ -317,7 +323,8 @@ module.exports = function createPhase1(deps) {
     return { id, data: snap.data(), ref: snap.ref };
   }
 
-  async function routePostback(data, groupId, senderName, replyToken) {
+  async function routePostback(data, groupId, actor, replyToken) {
+    actor = normActor(actor);
     if (!data || !data.startsWith("p1:")) return false;
     const parts = data.split(":");
     const domain = parts[1];
@@ -336,21 +343,21 @@ module.exports = function createPhase1(deps) {
         if (!doc.data.done) {
           await doc.ref.update({
             done: true,
-            boughtBy: senderName,
+            boughtBy: actor.name, completedById: actor.id || "", completedByName: actor.name,
             boughtAt: FV().serverTimestamp(),
             buyCount: FV().increment(1),
           });
         }
-        await showShopping(groupId, replyToken, `買好了 ✅「${doc.data.item}」`);
+        await showShopping(groupId, replyToken, `買好了 ✅「${doc.data.item}」👤 ${actor.name} 買的`);
         return true;
       }
       if (action === "readd") {
         await doc.ref.update({
           done: false,
-          sender: senderName,
+          sender: actor.name, createdById: actor.id || "", createdByName: actor.name,
           timestamp: FV().serverTimestamp(),
         });
-        await showShopping(groupId, replyToken, `已再加入 ✅「${doc.data.item}」`);
+        await showShopping(groupId, replyToken, `已再加入 ✅「${doc.data.item}」👤 ${actor.name}`);
         return true;
       }
       return false;
@@ -367,7 +374,7 @@ module.exports = function createPhase1(deps) {
       if (action === "done") {
         await doc.ref.update({
           done: true,
-          doneBy: senderName,
+          doneBy: actor.name, completedById: actor.id || "", completedByName: actor.name,
           doneAt: FV().serverTimestamp(),
         });
       } else if (action === "postpone") {

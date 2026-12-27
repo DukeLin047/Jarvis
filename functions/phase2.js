@@ -14,6 +14,9 @@ module.exports = function createPhase2(deps) {
   const friendlyGeminiError = deps.friendlyGeminiError || ((error) =>
     `現在辨識服務忙碌，我已經自動重試過了，還是沒成功 🥺（${error || "unknown"}）\n請稍後再傳一次，或直接打字，例如「午餐 150」「明天買尿布」。`);
   const FV = () => admin.firestore.FieldValue;
+  const normActor = (a) =>
+    typeof a === "string" ? { id: "", name: a } : a && a.name ? a : { id: "", name: "未標記" };
+  const creatorLabel = (d) => `👤 ${d?.createdByName || d?.sender || "未標記"}`;
   const PENDING_MS = 30 * 60 * 1000;
   const MAX_BYTES = 15 * 1024 * 1024;
 
@@ -46,7 +49,8 @@ module.exports = function createPhase2(deps) {
 
   // ---------- 萬用收件匣：語音 / 照片 ----------
 
-  async function handleMedia(messageType, messageId, groupId, senderName, replyToken) {
+  async function handleMedia(messageType, messageId, groupId, actor, replyToken) {
+    actor = normActor(actor);
     const kind = messageType === "audio" ? "語音" : "照片";
     let content = null;
     try {
@@ -104,7 +108,7 @@ module.exports = function createPhase2(deps) {
 
     const pending = {
       groupId,
-      sender: senderName,
+      sender: actor.name, createdById: actor.id || "", createdByName: actor.name,
       intent,
       category: categories.includes(parsed.category) ? parsed.category : "其他",
       tag: (tags || []).includes(parsed.tag) ? parsed.tag : "家用",
@@ -130,22 +134,28 @@ module.exports = function createPhase2(deps) {
     return true;
   }
 
-  async function executePending(p, groupId, senderName) {
+  async function executePending(p, groupId, actor) {
+    actor = normActor(actor);
     const now = taipeiNow();
-    const base = { groupId, sender: senderName, timestamp: FV().serverTimestamp() };
+    // 新增者以傳語音/照片的人為準（pending 已記錄），確認的人不同也不改
+    const creator = {
+      id: p.createdById || actor.id || "",
+      name: p.createdByName || p.sender || actor.name,
+    };
+    const base = { groupId, sender: creator.name, createdById: creator.id, createdByName: creator.name, timestamp: FV().serverTimestamp() };
     switch (p.intent) {
       case "expense":
         await db.collection("expenses").add({
           ...base, category: p.category, item: p.item, amount: p.amount,
           tag: p.tag || "家用", yearMonth: yearMonthOf(now),
         });
-        return `已記帳 ✅\n${p.category} - ${p.item}\n金額：$${p.amount}\n🏷️ 分帳：${p.tag || "家用"}\n日期：${formatDate(now)}`;
+        return `已記帳 ✅\n${p.category} - ${p.item}\n金額：$${p.amount}\n🏷️ 分帳：${p.tag || "家用"}\n日期：${formatDate(now)}\n👤 ${creator.name}`;
       case "income":
         await db.collection("incomes").add({
           ...base, item: p.item, amount: p.amount,
           tag: p.tag || "家用", yearMonth: yearMonthOf(now),
         });
-        return `已記錄收入 ✅\n${p.item}\n金額：$${p.amount}\n🏷️ 分帳：${p.tag || "家用"}\n日期：${formatDate(now)}`;
+        return `已記錄收入 ✅\n${p.item}\n金額：$${p.amount}\n🏷️ 分帳：${p.tag || "家用"}\n日期：${formatDate(now)}\n👤 ${creator.name}`;
       case "todo": {
         let dueMonth = null, dueDay = null;
         const m = String(p.content).match(/(\d{1,2})[\/月](\d{1,2})日?/);
@@ -157,11 +167,11 @@ module.exports = function createPhase2(deps) {
           ...base, content: p.content, done: false,
           dueMonth, dueDay, remindedDate: null,
         });
-        return `已加入待辦 ✅\n「${p.content}」${dueMonth ? `\n提醒日期：${dueMonth}/${dueDay}` : ""}`;
+        return `已加入待辦 ✅\n「${p.content}」${dueMonth ? `\n提醒日期：${dueMonth}/${dueDay}` : ""}\n👤 ${creator.name}`;
       }
       case "note":
         await db.collection("notes").add({ ...base, content: p.content });
-        return `已記錄備忘 ✅\n「${p.content}」\n日期：${formatDate(now)}`;
+        return `已記錄備忘 ✅\n「${p.content}」\n日期：${formatDate(now)}\n👤 ${creator.name}`;
       case "shopping": {
         const docs = await fetchDocs("shopping", groupId);
         const same = docs.filter(
@@ -170,20 +180,21 @@ module.exports = function createPhase2(deps) {
         if (same.some((d) => !d.data.done)) return `「${p.item}」已經在採買清單裡囉 🛒`;
         const bought = same.find((d) => d.data.done);
         if (bought) {
-          await bought.ref.update({ done: false, sender: senderName, timestamp: FV().serverTimestamp() });
+          await bought.ref.update({ done: false, sender: creator.name, createdById: creator.id, createdByName: creator.name, timestamp: FV().serverTimestamp() });
         } else {
           await db.collection("shopping").add({
             ...base, item: p.item, done: false, buyCount: 0,
           });
         }
-        return `已加入採買 ✅「${p.item}」\n傳「採買清單」可以查看`;
+        return `已加入採買 ✅「${p.item}」👤 ${creator.name}\n傳「採買清單」可以查看`;
       }
       default:
         return "這個項目我沒辦法記錄 🙏";
     }
   }
 
-  async function routePostback(data, groupId, senderName, replyToken) {
+  async function routePostback(data, groupId, actor, replyToken) {
+    actor = normActor(actor);
     if (!data || !data.startsWith("p2:")) return false;
     const parts = data.split(":");
     const action = parts[1];
@@ -239,7 +250,7 @@ module.exports = function createPhase2(deps) {
       }
       // 先標記完成再寫入，避免連點兩次重複入帳
       await snap.ref.update({ status: "done" });
-      const text = await executePending(p, groupId, senderName);
+      const text = await executePending(p, groupId, actor);
       await replyMessage(replyToken, text);
       return true;
     }
@@ -248,7 +259,8 @@ module.exports = function createPhase2(deps) {
 
   // ---------- 修改金額：點 ✏️ 後回覆數字 ----------
 
-  async function routeEditAmount(text, groupId, senderName, replyToken) {
+  async function routeEditAmount(text, groupId, actor, replyToken) {
+    actor = normActor(actor);
     const m = String(text).trim().match(/^(?:改金額\s*)?\$?([\d,]+(?:\.\d+)?)\s*元?$/);
     if (!m) return false;
     const amount = Math.round(parseFloat(m[1].replace(/,/g, "")));
@@ -258,7 +270,7 @@ module.exports = function createPhase2(deps) {
     const editing = docs
       .filter((d) => d.data.status === "editing")
       .sort((a, b) => (b.data.editAtMs || 0) - (a.data.editAtMs || 0));
-    const mine = editing.filter((d) => d.data.sender === senderName);
+    const mine = editing.filter((d) => ((actor.id && d.data.createdById === actor.id) || d.data.sender === actor.name));
     const target = mine[0] || editing[0];
     if (!target) return false;
 
@@ -353,13 +365,14 @@ module.exports = function createPhase2(deps) {
     hits.sort((a, b) => b.boost - a.boost || b.score - a.score || b.ms - a.ms);
     const shown = hits.slice(0, 8);
     let text = `🔍 幫你查到 ${hits.length} 筆關於「${kws.join("、")}」的紀錄：\n`;
-    text += shown.map((h) => lineFor(h.src, h.d)).join("\n");
+    text += shown.map((h) => `${lineFor(h.src, h.d)}（${creatorLabel(h.d.data)}）`).join("\n");
     if (hits.length > shown.length) text += `\n…還有 ${hits.length - shown.length} 筆，關鍵字再精確一點可以縮小範圍`;
     await replyMessage(replyToken, text);
     return true;
   }
 
-  async function routeText(text, groupId, senderName, replyToken) {
+  async function routeText(text, groupId, actor, replyToken) {
+    actor = normActor(actor);
     const m = text.trim().match(/^(?:搜尋|查找|找)\s+(.+)$/);
     if (!m) return false;
     return search(m[1], groupId, replyToken);

@@ -80,25 +80,41 @@ async function pushMessage(to, text) {
   });
 }
 
-async function getDisplayName(source) {
+// 群組全員可用：不設白名單，任何成員都能操作；新增資料標記新增者。
+const nameCache = new Map(); // key -> { name, at }，避免每次打 LINE API
+const NAME_CACHE_MS = 6 * 60 * 60 * 1000;
+
+async function getActor(source) {
+  const userId = source?.userId || "";
+  const fallback = userId ? `成員${userId.slice(-4)}` : "群組成員";
+  if (!userId) return { id: "", name: fallback };
+  const cacheKey = `${source.groupId || source.roomId || "user"}:${userId}`;
+  const hit = nameCache.get(cacheKey);
+  if (hit && Date.now() - hit.at < NAME_CACHE_MS) return { id: userId, name: hit.name };
   try {
-    if (source.type === "group") {
-      const res = await fetch(
-        `https://api.line.me/v2/bot/group/${source.groupId}/member/${source.userId}`,
-        { headers: { Authorization: `Bearer ${LINE_CHANNEL_ACCESS_TOKEN}` } }
-      );
-      const data = await res.json();
-      return data.displayName || "家人";
+    let url;
+    if (source.type === "group" && source.groupId) {
+      url = `https://api.line.me/v2/bot/group/${source.groupId}/member/${userId}`;
+    } else if (source.type === "room" && source.roomId) {
+      url = `https://api.line.me/v2/bot/room/${source.roomId}/member/${userId}`;
     } else {
-      const res = await fetch(`https://api.line.me/v2/bot/profile/${source.userId}`, {
-        headers: { Authorization: `Bearer ${LINE_CHANNEL_ACCESS_TOKEN}` },
-      });
-      const data = await res.json();
-      return data.displayName || "家人";
+      url = `https://api.line.me/v2/bot/profile/${userId}`;
     }
+    const res = await fetch(url, {
+      headers: { Authorization: `Bearer ${LINE_CHANNEL_ACCESS_TOKEN}` },
+    });
+    const data = await res.json().catch(() => ({}));
+    const name = data.displayName || fallback;
+    if (data.displayName) nameCache.set(cacheKey, { name, at: Date.now() });
+    return { id: userId, name };
   } catch (e) {
-    return "家人";
+    return { id: userId, name: fallback };
   }
+}
+
+// 新增者標籤：新資料用 createdByName，舊資料退回 sender，都沒有顯示未標記
+function creatorLabel(d) {
+  return `👤 ${d?.createdByName || d?.sender || "未標記"}`;
 }
 
 function getGroupId(source) {
@@ -172,8 +188,8 @@ async function phase1Route(text, event, replyToken) {
     /^加入採買\s*.+$/.test(t) || /^採買\s+.+$/.test(t) || /^(?:已買|買好)\s+.+$/.test(t);
   if (!hit) return false;
   const groupId = getGroupId(event.source);
-  const senderName = await getDisplayName(event.source);
-  return phase1.routeText(text, groupId, senderName, replyToken);
+  const actor = await getActor(event.source);
+  return phase1.routeText(text, groupId, actor, replyToken);
 }
 
 // ---------- 記帳（支出） ----------
@@ -242,7 +258,7 @@ async function handleDeleteExpense(keyword, groupId, replyToken) {
   await replyMessage(replyToken, `已刪除 🗑️\n${data.category} - ${data.item} $${data.amount}`);
 }
 
-async function handleEditExpense(text, groupId, senderName, replyToken) {
+async function handleEditExpense(text, groupId, actor, replyToken) {
   const tokens = text.trim().split(/\s+/).filter(Boolean);
   if (tokens.length < 3) {
     await replyMessage(
@@ -274,16 +290,16 @@ async function handleEditExpense(text, groupId, senderName, replyToken) {
     item: parsed.item,
     amount: parsed.amount,
     tag: parsed.tag,
-    editedBy: senderName,
+    editedBy: actor.name, editedById: actor.id || "",
     editedAt: admin.firestore.FieldValue.serverTimestamp(),
   });
   await replyMessage(
     replyToken,
-    `已修改 ✏️\n${old.category} - ${old.item} $${old.amount}\n→ ${parsed.category} - ${parsed.item} $${parsed.amount}\n修改人: ${senderName}`
+    `已修改 ✏️\n${old.category} - ${old.item} $${old.amount}\n→ ${parsed.category} - ${parsed.item} $${parsed.amount}\n修改人: ${actor.name}`
   );
 }
 
-async function handleAddExpense(text, groupId, senderName, replyToken) {
+async function handleAddExpense(text, groupId, actor, replyToken) {
   const parsed = parseExpense(text);
   if (!parsed) {
     await replyMessage(
@@ -302,7 +318,7 @@ async function handleAddExpense(text, groupId, senderName, replyToken) {
     item: parsed.item,
     amount: parsed.amount,
     tag: parsed.tag,
-    sender: senderName,
+    sender: actor.name, createdById: actor.id || "", createdByName: actor.name,
     yearMonth,
     timestamp: admin.firestore.FieldValue.serverTimestamp(),
   });
@@ -311,7 +327,7 @@ async function handleAddExpense(text, groupId, senderName, replyToken) {
 
   await replyMessage(
     replyToken,
-    `已記帳 ✅\n${parsed.category} - ${parsed.item}\n金額: $${parsed.amount}\n🏷️ 分帳: ${parsed.tag}\n日期: ${formatDate(now)}\n記錄人: ${senderName}${warning}`
+    `已記帳 ✅\n${parsed.category} - ${parsed.item}\n金額: $${parsed.amount}\n🏷️ 分帳: ${parsed.tag}\n日期: ${formatDate(now)}\n👤 ${actor.name}${warning}`
   );
 }
 
@@ -342,7 +358,7 @@ async function handleQueryExpense(text, groupId, replyToken) {
   if (arg && (CATEGORIES.includes(arg) || TAGS.includes(arg) || arg.startsWith("#"))) {
     const lines = docs
       .slice(0, 15)
-      .map((d) => `・${formatDate(d.timestamp?.toDate?.() || new Date())} ${d.item} $${d.amount} (${d.sender})`);
+      .map((d) => `・${formatDate(d.timestamp?.toDate?.() || new Date())} ${d.item} $${d.amount} (${creatorLabel(d)})`);
     const total = docs.reduce((s, d) => s + d.amount, 0);
     await replyMessage(replyToken, `${title}\n${lines.join("\n")}\n\n小計: $${total}`);
   } else {
@@ -389,7 +405,7 @@ function parseIncome(text) {
   return { item, amount, tag };
 }
 
-async function handleAddIncome(text, groupId, senderName, replyToken) {
+async function handleAddIncome(text, groupId, actor, replyToken) {
   const parsed = parseIncome(text);
   if (!parsed) {
     await replyMessage(replyToken, "格式: 收入 項目 金額\n例如: 收入 薪水 45000");
@@ -403,14 +419,14 @@ async function handleAddIncome(text, groupId, senderName, replyToken) {
     item: parsed.item,
     amount: parsed.amount,
     tag: parsed.tag,
-    sender: senderName,
+    sender: actor.name, createdById: actor.id || "", createdByName: actor.name,
     yearMonth,
     timestamp: admin.firestore.FieldValue.serverTimestamp(),
   });
 
   await replyMessage(
     replyToken,
-    `已記錄收入 ✅\n${parsed.item}\n金額: $${parsed.amount}\n🏷️ 分帳: ${parsed.tag}\n日期: ${formatDate(now)}\n記錄人: ${senderName}`
+    `已記錄收入 ✅\n${parsed.item}\n金額: $${parsed.amount}\n🏷️ 分帳: ${parsed.tag}\n日期: ${formatDate(now)}\n👤 ${actor.name}`
   );
 }
 
@@ -426,7 +442,7 @@ async function handleQueryIncome(groupId, replyToken) {
     await replyMessage(replyToken, "本月還沒有任何收入紀錄喔");
     return;
   }
-  const lines = docs.map((d) => `・${formatDate(d.timestamp?.toDate?.() || new Date())} ${d.item} $${d.amount} (${d.sender})`);
+  const lines = docs.map((d) => `・${formatDate(d.timestamp?.toDate?.() || new Date())} ${d.item} $${d.amount} (${creatorLabel(d)})`);
   const total = docs.reduce((s, d) => s + d.amount, 0);
   await replyMessage(replyToken, `💰 本月(${yearMonth})收入\n${lines.join("\n")}\n\n總計: $${total}`);
 }
@@ -518,7 +534,7 @@ async function handleDeleteTodo(keyword, groupId, replyToken) {
   await replyMessage(replyToken, `已刪除待辦 🗑️\n「${content}」`);
 }
 
-async function handleEditTodo(text, groupId, senderName, replyToken) {
+async function handleEditTodo(text, groupId, actor, replyToken) {
   const tokens = text.trim().split(/\s+/).filter(Boolean);
   if (tokens.length < 2) {
     await replyMessage(replyToken, "格式: 改待辦 舊關鍵字 新內容\n例如: 改待辦 尿布 買濕紙布");
@@ -544,13 +560,13 @@ async function handleEditTodo(text, groupId, senderName, replyToken) {
     dueMonth: dueMonth || null,
     dueDay: dueDay || null,
     remindedDate: null,
-    editedBy: senderName,
+    editedBy: actor.name, editedById: actor.id || "",
     editedAt: admin.firestore.FieldValue.serverTimestamp(),
   });
-  await replyMessage(replyToken, `已修改待辦 ✏️\n「${old}」→「${newContent}」\n修改人: ${senderName}`);
+  await replyMessage(replyToken, `已修改待辦 ✏️\n「${old}」→「${newContent}」\n修改人: ${actor.name}`);
 }
 
-async function handleAddTodo(text, groupId, senderName, replyToken) {
+async function handleAddTodo(text, groupId, actor, replyToken) {
   if (!text) {
     await replyMessage(replyToken, "格式: 待辦 內容 (日期可省略)\n例如: 待辦 買尿布\n待辦 倒垃圾 7/20");
     return;
@@ -568,12 +584,12 @@ async function handleAddTodo(text, groupId, senderName, replyToken) {
     dueMonth: dueMonth || null,
     dueDay: dueDay || null,
     remindedDate: null,
-    sender: senderName,
+    sender: actor.name, createdById: actor.id || "", createdByName: actor.name,
     timestamp: admin.firestore.FieldValue.serverTimestamp(),
   });
 
   const dueText = dueMonth ? `\n提醒日期: ${dueMonth}/${dueDay}` : "";
-  await replyMessage(replyToken, `已加入待辦 ✅\n「${content}」${dueText}\n新增人: ${senderName}`);
+  await replyMessage(replyToken, `已加入待辦 ✅\n「${content}」${dueText}\n👤 ${actor.name}`);
 }
 
 async function handleQueryTodo(groupId, replyToken) {
@@ -589,12 +605,12 @@ async function handleQueryTodo(groupId, replyToken) {
   }
   const lines = docs.map((d, i) => {
     const due = d.dueMonth ? ` (${d.dueMonth}/${d.dueDay})` : "";
-    return `${i + 1}. ${d.content}${due} (${d.sender})`;
+    return `${i + 1}. ${d.content}${due} (${creatorLabel(d)})`;
   });
   await replyMessage(replyToken, `📝 待辦事項\n${lines.join("\n")}\n\n完成後輸入「完成 關鍵字」`);
 }
 
-async function handleCompleteTodo(keyword, groupId, senderName, replyToken) {
+async function handleCompleteTodo(keyword, groupId, actor, replyToken) {
   if (!keyword) {
     await replyMessage(replyToken, "格式: 完成 關鍵字\n例如: 完成 買尿布");
     return;
@@ -608,10 +624,10 @@ async function handleCompleteTodo(keyword, groupId, senderName, replyToken) {
   }
   await target.ref.update({
     done: true,
-    doneBy: senderName,
+    doneBy: actor.name, completedById: actor.id || "", completedByName: actor.name,
     doneAt: admin.firestore.FieldValue.serverTimestamp(),
   });
-  await replyMessage(replyToken, `已完成 ✅\n「${target.data().content}」\n完成人: ${senderName}`);
+  await replyMessage(replyToken, `已完成 ✅\n「${target.data().content}」\n完成人: ${actor.name}`);
 }
 
 // ---------- 備忘 ----------
@@ -636,7 +652,7 @@ async function handleDeleteNote(keyword, groupId, replyToken) {
   await replyMessage(replyToken, `已刪除備忘 🗑️\n「${content}」`);
 }
 
-async function handleEditNote(text, groupId, senderName, replyToken) {
+async function handleEditNote(text, groupId, actor, replyToken) {
   const tokens = text.trim().split(/\s+/).filter(Boolean);
   if (tokens.length < 2) {
     await replyMessage(replyToken, "格式: 改備忘 舊關鍵字 新內容\n例如: 改備忘 聚餐 改成週六聚餐");
@@ -658,13 +674,13 @@ async function handleEditNote(text, groupId, senderName, replyToken) {
   const old = target.data().content;
   await target.ref.update({
     content: newContent,
-    editedBy: senderName,
+    editedBy: actor.name, editedById: actor.id || "",
     editedAt: admin.firestore.FieldValue.serverTimestamp(),
   });
-  await replyMessage(replyToken, `已修改備忘 ✏️\n「${old}」→「${newContent}」\n修改人: ${senderName}`);
+  await replyMessage(replyToken, `已修改備忘 ✏️\n「${old}」→「${newContent}」\n修改人: ${actor.name}`);
 }
 
-async function handleAddNote(content, groupId, senderName, replyToken) {
+async function handleAddNote(content, groupId, actor, replyToken) {
   if (!content) {
     await replyMessage(replyToken, "格式: 備忘 內容\n例如: 備忘 週日阿嬤生日");
     return;
@@ -672,10 +688,10 @@ async function handleAddNote(content, groupId, senderName, replyToken) {
   await db.collection("notes").add({
     groupId,
     content,
-    sender: senderName,
+    sender: actor.name, createdById: actor.id || "", createdByName: actor.name,
     timestamp: admin.firestore.FieldValue.serverTimestamp(),
   });
-  await replyMessage(replyToken, `已記錄備忘 ✅\n「${content}」\n日期: ${formatDate(taipeiNow())}\n記錄人: ${senderName}`);
+  await replyMessage(replyToken, `已記錄備忘 ✅\n「${content}」\n日期: ${formatDate(taipeiNow())}\n👤 ${actor.name}`);
 }
 
 async function handleQueryNote(groupId, replyToken) {
@@ -704,7 +720,7 @@ async function handleQueryNote(groupId, replyToken) {
   let text = "📌 最近備忘\n";
   for (const g of groups) {
     text += `\n${g.dateLabel}\n`;
-    text += g.items.map((d, i) => `${i + 1}. ${d.content} (${d.sender})`).join("\n");
+    text += g.items.map((d, i) => `${i + 1}. ${d.content} (${creatorLabel(d)})`).join("\n");
   }
 
   await replyMessage(replyToken, text);
@@ -764,10 +780,10 @@ async function handleQueryByDate(year, month, day, groupId, replyToken) {
     text += `\n\n【記帳】`;
     let n = 1;
     for (const d of expenses) {
-      text += `\n${n++}. ${d.category} ${d.item} -$${d.amount} (${d.sender})`;
+      text += `\n${n++}. ${d.category} ${d.item} -$${d.amount} (${creatorLabel(d)})`;
     }
     for (const d of incomes) {
-      text += `\n${n++}. 收入 ${d.item} +$${d.amount} (${d.sender})`;
+      text += `\n${n++}. 收入 ${d.item} +$${d.amount} (${creatorLabel(d)})`;
     }
     const expTotal = expenses.reduce((s, d) => s + d.amount, 0);
     const incTotal = incomes.reduce((s, d) => s + d.amount, 0);
@@ -781,7 +797,7 @@ async function handleQueryByDate(year, month, day, groupId, replyToken) {
     todos.forEach((d, i) => {
       const mark = d.done ? "✅" : "⬜";
       const tag = d._due ? " 📌到期" : "";
-      text += `\n${i + 1}. ${mark} ${d.content}${tag} (${d.sender})`;
+      text += `\n${i + 1}. ${mark} ${d.content}${tag} (${creatorLabel(d)})`;
     });
   }
 
@@ -789,7 +805,7 @@ async function handleQueryByDate(year, month, day, groupId, replyToken) {
   if (notes.length > 0) {
     text += `\n\n【備忘】`;
     notes.forEach((d, i) => {
-      text += `\n${i + 1}. ${d.content} (${d.sender})`;
+      text += `\n${i + 1}. ${d.content} (${creatorLabel(d)})`;
     });
   }
 
@@ -865,7 +881,7 @@ exports.dailyReminderCheck = onSchedule(
       } else {
         const lines = undone.map((d, i) => {
           const due = d.dueMonth ? ` (${d.dueMonth}/${d.dueDay})` : "";
-          return `${i + 1}. ${d.content}${due} (${d.sender})`;
+          return `${i + 1}. ${d.content}${due} (${creatorLabel(d)})`;
         });
         text = `⏰ 每日待辦提醒\n${lines.join("\n")}`;
       }
@@ -1067,30 +1083,30 @@ async function aiParseIntent(text) {
   return client.generateJson([{ text: prompt }]);
 }
 
-async function handleAiNaturalLanguage(text, groupId, senderName, replyToken) {
+async function handleAiNaturalLanguage(text, groupId, actor, replyToken) {
   const parsed = await aiParseIntent(text);
   if (!parsed || parsed.error) { await replyMessage(replyToken, friendlyGeminiError(parsed?.error) + "\n也可以用「說明」看固定指令 🙏"); return false; }
   const amount = Math.round(Number(parsed.amount) || 0);
   switch (parsed.intent) {
     case "expense":
       if (!parsed.item || amount <= 0) return false;
-      await handleAddExpense(`${parsed.category || ""} ${parsed.item} ${amount} #${parsed.tag || "家用"}`.trim(), groupId, senderName, replyToken);
+      await handleAddExpense(`${parsed.category || ""} ${parsed.item} ${amount} #${parsed.tag || "家用"}`.trim(), groupId, actor, replyToken);
       return true;
     case "income":
       if (!parsed.item || amount <= 0) return false;
-      await handleAddIncome(`${parsed.item} ${amount} #${parsed.tag || "家用"}`, groupId, senderName, replyToken);
+      await handleAddIncome(`${parsed.item} ${amount} #${parsed.tag || "家用"}`, groupId, actor, replyToken);
       return true;
     case "todo":
       if (!parsed.content) return false;
-      await handleAddTodo(parsed.content, groupId, senderName, replyToken);
+      await handleAddTodo(parsed.content, groupId, actor, replyToken);
       return true;
     case "note":
       if (!parsed.content) return false;
-      await handleAddNote(parsed.content, groupId, senderName, replyToken);
+      await handleAddNote(parsed.content, groupId, actor, replyToken);
       return true;
     case "shopping":
       if (!parsed.item) return false;
-      await phase1.addShopping(parsed.item, groupId, senderName, replyToken);
+      await phase1.addShopping(parsed.item, groupId, actor, replyToken);
       return true;
     case "query_expense":
       await handleQueryExpense("", groupId, replyToken);
@@ -1130,9 +1146,9 @@ exports.lineWebhook = onRequest(async (req, res) => {
       if (event.type === "postback") {
         const groupId = getGroupId(event.source);
         try {
-          const senderName = await getDisplayName(event.source);
-          const handled = await phase1.routePostback(event.postback.data, groupId, senderName, event.replyToken);
-          if (!handled) await phase2.routePostback(event.postback.data, groupId, senderName, event.replyToken);
+          const actor = await getActor(event.source);
+          const handled = await phase1.routePostback(event.postback.data, groupId, actor, event.replyToken);
+          if (!handled) await phase2.routePostback(event.postback.data, groupId, actor, event.replyToken);
         } catch (err) {
           console.error(err);
           await replyMessage(event.replyToken, "發生錯誤，請稍後再試 🙏");
@@ -1142,10 +1158,10 @@ exports.lineWebhook = onRequest(async (req, res) => {
       if (event.type === "message" && (event.message.type === "audio" || event.message.type === "image")) {
         // 萬用收件匣：語音 / 照片辨識後先確認再記錄
         try {
-          const senderName = await getDisplayName(event.source);
+          const actor = await getActor(event.source);
           await phase2.handleMedia(
             event.message.type, event.message.id,
-            getGroupId(event.source), senderName, event.replyToken
+            getGroupId(event.source), actor, event.replyToken
           );
         } catch (err) {
           console.error(err);
@@ -1161,11 +1177,11 @@ exports.lineWebhook = onRequest(async (req, res) => {
 
       try {
         if (/^(?:改金額\s*)?\$?[\d,]+(?:\.\d+)?\s*元?$/.test(text)) {
-          const senderName = await getDisplayName(event.source);
-          if (await phase2.routeEditAmount(text, groupId, senderName, replyToken)) {
+          const actor = await getActor(event.source);
+          if (await phase2.routeEditAmount(text, groupId, actor, replyToken)) {
             // 收件匣修改金額已處理
           } else {
-            await handleAiNaturalLanguage(text, groupId, senderName, replyToken);
+            await handleAiNaturalLanguage(text, groupId, actor, replyToken);
           }
         } else if (false) {
         } else {
@@ -1178,11 +1194,11 @@ exports.lineWebhook = onRequest(async (req, res) => {
         } else if (text.startsWith("刪除記帳")) {
           await handleDeleteExpense(text.slice(4).trim(), groupId, replyToken);
         } else if (text.startsWith("改記帳")) {
-          const senderName = await getDisplayName(event.source);
-          await handleEditExpense(text.slice(3).trim(), groupId, senderName, replyToken);
+          const actor = await getActor(event.source);
+          await handleEditExpense(text.slice(3).trim(), groupId, actor, replyToken);
         } else if (text.startsWith("記帳")) {
-          const senderName = await getDisplayName(event.source);
-          await handleAddExpense(text.slice(2).trim(), groupId, senderName, replyToken);
+          const actor = await getActor(event.source);
+          await handleAddExpense(text.slice(2).trim(), groupId, actor, replyToken);
         } else if (text.startsWith("查帳")) {
           await handleQueryExpense(text.slice(2).trim(), groupId, replyToken);
         } else if (text.startsWith("設定預算")) {
@@ -1192,34 +1208,34 @@ exports.lineWebhook = onRequest(async (req, res) => {
         } else if (text.startsWith("查收入")) {
           await handleQueryIncome(groupId, replyToken);
         } else if (text.startsWith("收入")) {
-          const senderName = await getDisplayName(event.source);
-          await handleAddIncome(text.slice(2).trim(), groupId, senderName, replyToken);
+          const actor = await getActor(event.source);
+          await handleAddIncome(text.slice(2).trim(), groupId, actor, replyToken);
         } else if (text.startsWith("刪除待辦")) {
           await handleDeleteTodo(text.slice(4).trim(), groupId, replyToken);
         } else if (text.startsWith("改待辦")) {
-          const senderName = await getDisplayName(event.source);
-          await handleEditTodo(text.slice(3).trim(), groupId, senderName, replyToken);
+          const actor = await getActor(event.source);
+          await handleEditTodo(text.slice(3).trim(), groupId, actor, replyToken);
         } else if (text.startsWith("查待辦")) {
           await handleQueryTodo(groupId, replyToken);
         } else if (text.startsWith("待辦")) {
-          const senderName = await getDisplayName(event.source);
-          await handleAddTodo(text.slice(2).trim(), groupId, senderName, replyToken);
+          const actor = await getActor(event.source);
+          await handleAddTodo(text.slice(2).trim(), groupId, actor, replyToken);
         } else if (text.startsWith("完成")) {
-          const senderName = await getDisplayName(event.source);
-          await handleCompleteTodo(text.slice(2).trim(), groupId, senderName, replyToken);
+          const actor = await getActor(event.source);
+          await handleCompleteTodo(text.slice(2).trim(), groupId, actor, replyToken);
         } else if (text.startsWith("刪除備忘")) {
           await handleDeleteNote(text.slice(4).trim(), groupId, replyToken);
         } else if (text.startsWith("改備忘")) {
-          const senderName = await getDisplayName(event.source);
-          await handleEditNote(text.slice(3).trim(), groupId, senderName, replyToken);
+          const actor = await getActor(event.source);
+          await handleEditNote(text.slice(3).trim(), groupId, actor, replyToken);
         } else if (text.startsWith("查備忘")) {
           await handleQueryNote(groupId, replyToken);
         } else if (text.startsWith("備忘")) {
-          const senderName = await getDisplayName(event.source);
-          await handleAddNote(text.slice(2).trim(), groupId, senderName, replyToken);
+          const actor = await getActor(event.source);
+          await handleAddNote(text.slice(2).trim(), groupId, actor, replyToken);
         } else if (text.startsWith("提醒")) {
           await handleSetReminder(text.slice(2).trim(), groupId, replyToken);
-        } else if (await phase2.routeText(text, groupId, await getDisplayName(event.source), replyToken)) {
+        } else if (await phase2.routeText(text, groupId, await getActor(event.source), replyToken)) {
           // 全域搜尋（搜尋 關鍵字）
         } else if (await phase1Route(text, event, replyToken)) {
           // 已由第一階段功能處理（採買清單 / 今日作戰板 / 晚間清倉）
@@ -1227,8 +1243,8 @@ exports.lineWebhook = onRequest(async (req, res) => {
           await replyMessages(replyToken, [HELP_TEXT_1, HELP_TEXT_2]);
         } else {
           // 不符合固定指令格式時，交給 AI 自然語言解析
-          const senderName = await getDisplayName(event.source);
-          await handleAiNaturalLanguage(text, groupId, senderName, replyToken);
+          const actor = await getActor(event.source);
+          await handleAiNaturalLanguage(text, groupId, actor, replyToken);
         }
         }
       } catch (err) {

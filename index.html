@@ -294,6 +294,7 @@ const FAMILY_PASSWORD = "0313";
 const CATEGORIES = ["餐飲", "交通", "生活用品", "醫療", "娛樂", "其他"];
 const TAGS = ["家用", "工作", "個人"];
 const tagOf = (d) => d.tag || "家用";
+const creatorOf = (d) => "👤 " + (d.createdByName || d.sender || "未標記");
 function currentYearMonth() {
   const t = new Date(new Date().toLocaleString("en-US", { timeZone: "Asia/Taipei" }));
   return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, "0")}`;
@@ -539,7 +540,7 @@ function ExpenseTab() {
                   </div>
                 </div>
               </div>
-              <div className="item-meta"><span className="cat-tag">{e.category}</span><span className="tag-tag">🏷️ {tagOf(e)}</span>{e.sender} · {formatDate(e.timestamp)}</div>
+              <div className="item-meta"><span className="cat-tag">{e.category}</span><span className="tag-tag">🏷️ {tagOf(e)}</span>{creatorOf(e)} · {formatDate(e.timestamp)}</div>
             </React.Fragment>
           )}
         </div>
@@ -602,7 +603,7 @@ function TodoTab() {
               {t.content}
               {t.dueMonth && <span className="due-tag">{t.dueMonth}/{t.dueDay}</span>}
             </div>
-            <div className="item-meta">{t.done ? `${t.sender} → ${t.doneBy || ""} 完成` : t.sender}</div>
+            <div className="item-meta">{t.done ? `${creatorOf(t)} → 👤 ${t.completedByName || t.doneBy || "未標記"} 完成` : creatorOf(t)}</div>
           </div>
           <div className="action-row">
             <button className="icon-btn" onClick={() => startEdit(t)}>✏️</button>
@@ -663,7 +664,7 @@ function NoteTab() {
             <div className="item-top">
               <div style={{flex:1}}>
                 <div className="item-name">{n.content}</div>
-                <div className="item-meta">{n.sender} · {formatDate(n.timestamp)}</div>
+                <div className="item-meta">{creatorOf(n)} · {formatDate(n.timestamp)}</div>
               </div>
               <div className="action-row">
                 <button className="icon-btn" onClick={() => startEdit(n)}>✏️</button>
@@ -825,6 +826,7 @@ function Dashboard({ go }) {
           <div className="item-name">{t.content}
             {t.dueMonth && <span className="due-tag">{t.dueMonth}/{t.dueDay}</span>}
           </div>
+          <div className="item-meta">{creatorOf(t)}</div>
         </div>
       ))}
 
@@ -833,7 +835,7 @@ function Dashboard({ go }) {
       {recentNotes.map((n) => (
         <div className="item-card note-item" key={n.id}>
           <div className="item-name">{n.content}</div>
-          <div className="item-meta">{n.sender} · {formatDate(n.timestamp)}</div>
+          <div className="item-meta">{creatorOf(n)} · {formatDate(n.timestamp)}</div>
         </div>
       ))}
     </div>
@@ -854,13 +856,13 @@ function ShoppingTab() {
   const toggle = async (d) => {
     if (!d.done) {
       await db.collection("shopping").doc(d.id).update({
-        done: true, boughtBy: "網頁",
+        done: true, boughtBy: "網頁", completedById: "web", completedByName: "網頁",
         boughtAt: firebase.firestore.FieldValue.serverTimestamp(),
         buyCount: firebase.firestore.FieldValue.increment(1),
       });
     } else {
       await db.collection("shopping").doc(d.id).update({
-        done: false, sender: "網頁",
+        done: false, sender: "網頁", createdById: "web", createdByName: "網頁",
         timestamp: firebase.firestore.FieldValue.serverTimestamp(),
       });
     }
@@ -872,13 +874,13 @@ function ShoppingTab() {
     if (same && !same.done) { setNewItem(""); return; }
     if (same && same.done) {
       await db.collection("shopping").doc(same.id).update({
-        done: false, sender: "網頁",
+        done: false, sender: "網頁", createdById: "web", createdByName: "網頁",
         timestamp: firebase.firestore.FieldValue.serverTimestamp(),
       });
     } else {
       await db.collection("shopping").add({
         groupId: mostCommonGroupId(shopping, expenses || []),
-        item, done: false, buyCount: 0, sender: "網頁",
+        item, done: false, buyCount: 0, sender: "網頁", createdById: "web", createdByName: "網頁",
         timestamp: firebase.firestore.FieldValue.serverTimestamp(),
       });
     }
@@ -894,7 +896,7 @@ function ShoppingTab() {
       <button className={`todo-check ${d.done ? "checked" : ""}`} onClick={() => toggle(d)}></button>
       <div style={{flex:1}}>
         <div className="item-name">{d.item}</div>
-        <div className="item-meta">{d.done ? `${d.boughtBy || ""} 買好了 · 買過 ${d.buyCount || 0} 次` : `${d.sender || ""} 加入`}</div>
+        <div className="item-meta">{d.done ? `👤 ${d.completedByName || d.boughtBy || "未標記"} 買好了 · 買過 ${d.buyCount || 0} 次` : `${creatorOf(d)} 加入`}</div>
       </div>
       <div className="action-row">
         <button className="icon-btn" onClick={() => remove(d.id)}>🗑️</button>
@@ -930,15 +932,15 @@ function SearchResults({ query }) {
 
   const rows = [];
   expenses.forEach((d) => { if (`${d.item} ${d.category} ${tagOf(d)}`.toLowerCase().includes(q))
-    rows.push({ key: "e"+d.id, icon: "💰", title: `${d.category} ${d.item} $${d.amount}`, meta: `🏷️ ${tagOf(d)} · ${formatDate(d.timestamp)}` }); });
+    rows.push({ key: "e"+d.id, icon: "💰", title: `${d.category} ${d.item} $${d.amount}`, meta: `🏷️ ${tagOf(d)} · ${creatorOf(d)} · ${formatDate(d.timestamp)}` }); });
   (incomes || []).forEach((d) => { if (`${d.item} ${tagOf(d)}`.toLowerCase().includes(q))
-    rows.push({ key: "i"+d.id, icon: "💵", title: `${d.item} $${d.amount}`, meta: `🏷️ ${tagOf(d)} · ${formatDate(d.timestamp)}` }); });
+    rows.push({ key: "i"+d.id, icon: "💵", title: `${d.item} $${d.amount}`, meta: `🏷️ ${tagOf(d)} · ${creatorOf(d)} · ${formatDate(d.timestamp)}` }); });
   todos.forEach((d) => { if ((d.content || "").toLowerCase().includes(q))
-    rows.push({ key: "t"+d.id, icon: "📌", title: `${d.done ? "✅" : "⬜"} ${d.content}`, meta: d.dueMonth ? `${d.dueMonth}/${d.dueDay} 到期` : formatDate(d.timestamp) }); });
+    rows.push({ key: "t"+d.id, icon: "📌", title: `${d.done ? "✅" : "⬜"} ${d.content}`, meta: `${creatorOf(d)} · ${d.dueMonth ? `${d.dueMonth}/${d.dueDay} 到期` : formatDate(d.timestamp)}` }); });
   (notes || []).forEach((d) => { if ((d.content || "").toLowerCase().includes(q))
-    rows.push({ key: "n"+d.id, icon: "📝", title: d.content, meta: formatDate(d.timestamp) }); });
+    rows.push({ key: "n"+d.id, icon: "📝", title: d.content, meta: `${creatorOf(d)} · ${formatDate(d.timestamp)}` }); });
   (shopping || []).forEach((d) => { if ((d.item || "").toLowerCase().includes(q))
-    rows.push({ key: "s"+d.id, icon: "🛒", title: `${d.item}${d.done ? "（已買）" : "（還沒買）"}`, meta: formatDate(d.timestamp) }); });
+    rows.push({ key: "s"+d.id, icon: "🛒", title: `${d.item}${d.done ? "（已買）" : "（還沒買）"}`, meta: `${creatorOf(d)} · ${formatDate(d.timestamp)}` }); });
 
   if (rows.length === 0) return <div className="empty-state">找不到關於「{query}」的紀錄 🤔</div>;
   return (
@@ -972,7 +974,7 @@ function QuickAdd({ onClose }) {
     if (type === "expense" && amt <= 0) { window.alert("請輸入正確金額"); return; }
     setSaving(true);
     const groupId = mostCommonGroupId(expenses || [], todos || [], shopping || []);
-    const base = { groupId, sender: "網頁", timestamp: firebase.firestore.FieldValue.serverTimestamp() };
+    const base = { groupId, sender: "網頁", createdById: "web", createdByName: "網頁", timestamp: firebase.firestore.FieldValue.serverTimestamp() };
     try {
       if (type === "expense") {
         await db.collection("expenses").add({ ...base, category, item: name, amount: amt, tag, yearMonth: currentYearMonth() });
