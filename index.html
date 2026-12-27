@@ -201,6 +201,76 @@
   .calendar-clear {
     text-align: center; font-size: 12px; color: var(--gold); margin-top: 10px; cursor: pointer;
   }
+
+  /* Batch2: bottom nav / dashboard / search / FAB */
+  .content { padding-bottom: 120px; }
+  .header { padding: 18px 20px 12px; }
+  .search-wrap { position: sticky; top: 0; z-index: 20; background: var(--navy); padding: 10px 16px; }
+  .search-input {
+    width: 100%; padding: 12px 14px; font-size: 16px; border-radius: 24px;
+    background: var(--navy-deep); border: 1px solid rgba(201,169,106,0.35);
+    color: var(--parchment); font-family: inherit;
+  }
+  .bottom-nav {
+    position: fixed; bottom: 0; left: 50%; transform: translateX(-50%);
+    width: 100%; max-width: 480px; z-index: 50;
+    display: flex; background: var(--navy-deep);
+    border-top: 1px solid rgba(201,169,106,0.25);
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  .nav-item {
+    flex: 1; text-align: center; padding: 10px 0 8px; cursor: pointer;
+    font-size: 12px; color: rgba(245,239,227,0.55); min-height: 56px;
+  }
+  .nav-item .nav-icon { font-size: 21px; display: block; margin-bottom: 2px; }
+  .nav-item.active { color: var(--gold); font-weight: 700; }
+  .dash-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 16px; }
+  .dash-card {
+    background: rgba(201,169,106,0.06); border: 1px solid rgba(201,169,106,0.2);
+    border-radius: 12px; padding: 16px; cursor: pointer; min-height: 96px;
+  }
+  .dash-label { font-size: 13px; color: rgba(245,239,227,0.55); margin-bottom: 6px; }
+  .dash-value { font-family: "Noto Serif TC", serif; font-size: 26px; font-weight: 700; color: var(--parchment); }
+  .dash-sub { font-size: 12px; color: rgba(245,239,227,0.5); margin-top: 4px; }
+  .section-title { font-size: 16px; font-weight: 700; color: var(--gold); margin: 20px 0 10px; }
+  .chip-row { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; }
+  .chip {
+    padding: 8px 14px; border-radius: 18px; font-size: 14px; cursor: pointer;
+    background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.1);
+    color: rgba(245,239,227,0.7); min-height: 40px;
+  }
+  .chip.active { background: var(--gold); color: var(--navy-deep); font-weight: 700; border-color: var(--gold); }
+  .tag-tag {
+    display: inline-block; font-size: 11px; padding: 2px 8px; border-radius: 10px;
+    background: rgba(95,122,158,0.25); color: #a9c0dd; margin-right: 6px;
+  }
+  .fab {
+    position: fixed; bottom: 84px; right: max(16px, calc(50% - 224px)); z-index: 60;
+    width: 58px; height: 58px; border-radius: 50%; border: none;
+    background: var(--gold); color: var(--navy-deep); font-size: 30px; font-weight: 700;
+    cursor: pointer; box-shadow: 0 4px 16px rgba(0,0,0,0.45); line-height: 1;
+  }
+  .sheet-mask {
+    position: fixed; inset: 0; background: rgba(0,0,0,0.6); z-index: 80;
+    display: flex; align-items: flex-end; justify-content: center;
+  }
+  .sheet {
+    background: var(--navy); width: 100%; max-width: 480px; border-radius: 16px 16px 0 0;
+    padding: 20px 16px calc(20px + env(safe-area-inset-bottom));
+    border-top: 1px solid rgba(201,169,106,0.3);
+  }
+  .sheet-title { font-size: 17px; font-weight: 700; color: var(--gold); margin-bottom: 14px; }
+  .add-row { display: flex; gap: 8px; margin-bottom: 14px; }
+  .add-row input {
+    flex: 1; padding: 12px; font-size: 16px; border-radius: 8px; font-family: inherit;
+    background: var(--navy-deep); border: 1px solid rgba(201,169,106,0.35); color: var(--parchment);
+  }
+  .add-btn {
+    padding: 12px 18px; border: none; border-radius: 8px; background: var(--gold);
+    color: var(--navy-deep); font-weight: 700; font-size: 15px; cursor: pointer; font-family: inherit;
+  }
+  .item-card { border-radius: 12px; }
+  .item-name { font-size: 16px; }
 </style>
 </head>
 <body>
@@ -222,6 +292,21 @@ const db = firebase.firestore();
 
 const FAMILY_PASSWORD = "0313";
 const CATEGORIES = ["餐飲", "交通", "生活用品", "醫療", "娛樂", "其他"];
+const TAGS = ["家用", "工作", "個人"];
+const tagOf = (d) => d.tag || "家用";
+function currentYearMonth() {
+  const t = new Date(new Date().toLocaleString("en-US", { timeZone: "Asia/Taipei" }));
+  return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, "0")}`;
+}
+function taipeiToday() {
+  return new Date(new Date().toLocaleString("en-US", { timeZone: "Asia/Taipei" }));
+}
+function mostCommonGroupId(...lists) {
+  const count = {};
+  lists.flat().forEach((d) => { if (d && d.groupId) count[d.groupId] = (count[d.groupId] || 0) + 1; });
+  const top = Object.entries(count).sort((a, b) => b[1] - a[1])[0];
+  return top ? top[0] : "web";
+}
 const CAT_COLORS = { "餐飲": "#b5651d", "交通": "#a67c3d", "生活用品": "#c9a96a", "醫療": "#8a6d3b", "娛樂": "#d99a5b", "其他": "#7d6a4f" };
 
 function formatDate(timestamp) {
@@ -291,14 +376,19 @@ function ExpenseTab() {
   const [month, setMonth] = useState(null);
   useEffect(() => { if (!month && months.length) setMonth(months[0]); }, [months]);
   const [editingId, setEditingId] = useState(null);
-  const [form, setForm] = useState({ category: "", item: "", amount: "" });
+  const [form, setForm] = useState({ category: "", item: "", amount: "", tag: "家用" });
+  const [tagFilter, setTagFilter] = useState("全部");
   const [selectedDay, setSelectedDay] = useState(null);
   useEffect(() => { setSelectedDay(null); }, [month]);
 
   if (!expenses) return <div className="loading">載入中...</div>;
   if (expenses.length === 0) return <div className="empty-state">還沒有任何記帳紀錄<br/>在 LINE 群組輸入「記帳 餐飲 午餐 150」試試看</div>;
 
-  const filtered = expenses.filter((e) => e.yearMonth === month);
+  const monthAll = expenses.filter((e) => e.yearMonth === month);
+  const allTags = [...new Set([...TAGS, ...monthAll.map(tagOf)])];
+  const filtered = tagFilter === "全部" ? monthAll : monthAll.filter((e) => tagOf(e) === tagFilter);
+  const byTag = {};
+  monthAll.forEach((e) => { byTag[tagOf(e)] = (byTag[tagOf(e)] || 0) + e.amount; });
   const byCategory = {};
   let total = 0;
   filtered.forEach((e) => { byCategory[e.category] = (byCategory[e.category] || 0) + e.amount; total += e.amount; });
@@ -328,7 +418,7 @@ function ExpenseTab() {
 
   const startEdit = (e) => {
     setEditingId(e.id);
-    setForm({ category: e.category, item: e.item, amount: e.amount });
+    setForm({ category: e.category, item: e.item, amount: e.amount, tag: tagOf(e) });
   };
 
   const saveEdit = async (id) => {
@@ -338,6 +428,7 @@ function ExpenseTab() {
       category: form.category,
       item: form.item.trim(),
       amount,
+      tag: form.tag || "家用",
       editedBy: "網頁",
       editedAt: firebase.firestore.FieldValue.serverTimestamp(),
     });
@@ -369,6 +460,22 @@ function ExpenseTab() {
             <div className="bar-track"><div className="bar-fill" style={{width: `${(amt/maxAmt)*100}%`, background: CAT_COLORS[cat]}}></div></div>
             <div className="bar-amt">${amt.toLocaleString()}</div>
           </div>
+        ))}
+        <div className="summary-title" style={{marginTop:16}}>🏷️ 分帳統計（本月全部）</div>
+        {Object.entries(byTag).sort((a,b) => b[1]-a[1]).map(([t, amt]) => (
+          <div className="bar-row" key={t}>
+            <div className="bar-label">🏷️{t}</div>
+            <div className="bar-track"><div className="bar-fill" style={{width: `${(amt/Math.max(1,...Object.values(byTag)))*100}%`, background: "#5f7a9e"}}></div></div>
+            <div className="bar-amt">${amt.toLocaleString()}</div>
+          </div>
+        ))}
+      </div>
+
+      <div className="chip-row">
+        {["全部", ...allTags].map((t) => (
+          <button key={t} className={`chip ${tagFilter===t?"active":""}`} onClick={() => setTagFilter(t)}>
+            {t === "全部" ? "全部" : `🏷️ ${t}`}
+          </button>
         ))}
       </div>
 
@@ -412,6 +519,9 @@ function ExpenseTab() {
                 <input type="number" value={form.amount} onChange={(ev) => setForm({...form, amount: ev.target.value})} placeholder="金額" />
               </div>
               <input value={form.item} onChange={(ev) => setForm({...form, item: ev.target.value})} placeholder="項目" />
+              <select value={form.tag} onChange={(ev) => setForm({...form, tag: ev.target.value})}>
+                {[...new Set([...TAGS, form.tag])].map((t) => <option key={t} value={t}>🏷️ {t}</option>)}
+              </select>
               <div className="edit-btns">
                 <button className="btn-save" onClick={() => saveEdit(e.id)}>儲存</button>
                 <button className="btn-cancel" onClick={() => setEditingId(null)}>取消</button>
@@ -429,7 +539,7 @@ function ExpenseTab() {
                   </div>
                 </div>
               </div>
-              <div className="item-meta"><span className="cat-tag">{e.category}</span>{e.sender} · {formatDate(e.timestamp)}</div>
+              <div className="item-meta"><span className="cat-tag">{e.category}</span><span className="tag-tag">🏷️ {tagOf(e)}</span>{e.sender} · {formatDate(e.timestamp)}</div>
             </React.Fragment>
           )}
         </div>
@@ -632,16 +742,308 @@ function HelpTab() {
         <CmdCard syntax="提醒" example="查看目前設定" />
       </div>
 
+      <div className="help-section">
+        <div className="help-section-title">🛒 採買 / 🛡️ 作戰板 / 🌙 清倉</div>
+        <CmdCard syntax="採買 尿布 / 採買清單 / 常買" example="後台「採買」分頁也能勾選" />
+        <CmdCard syntax="今日作戰板" example="待辦+備忘+預算剩餘一則看完" />
+        <CmdCard syntax="晚間清倉" example="一次一項處理未完成待辦" />
+      </div>
+
+      <div className="help-section">
+        <div className="help-section-title">📥 萬用收件匣 / 🏷️ 分帳 / 🔍 搜尋</div>
+        <CmdCard syntax="傳語音或收據照片" example="辨識後按確認才記錄；金額錯按修改、回覆正確數字" />
+        <CmdCard syntax="記帳 交通 計程車 200 #工作" example="沒加標籤預設家用；查帳 工作 看分帳明細" />
+        <CmdCard syntax="搜尋 尿布" example="或直接問「上次尿布買多少」" />
+      </div>
+
       <div className="help-note">以上指令都在 LINE 群組輸入即可；這個網頁用來查看整理好的清單與統計圖表。</div>
+    </div>
+  );
+}
+
+function Dashboard({ go }) {
+  const expenses = useCollection("expenses");
+  const incomes = useCollection("incomes");
+  const todos = useCollection("todos");
+  const notes = useCollection("notes");
+  const shopping = useCollection("shopping");
+  const settings = useCollection("settings");
+  if (!expenses || !todos) return <div className="loading">載入中...</div>;
+
+  const ym = currentYearMonth();
+  const today = taipeiToday();
+  const monthExp = expenses.filter((e) => e.yearMonth === ym);
+  const spent = monthExp.reduce((sum, e) => sum + e.amount, 0);
+  const income = (incomes || []).filter((i) => i.yearMonth === ym).reduce((sum, i) => sum + i.amount, 0);
+  const balance = income - spent;
+  const todaySpent = expenses
+    .filter((e) => e.timestamp?.toDate && new Date(e.timestamp.toDate().toLocaleString("en-US",{timeZone:"Asia/Taipei"})).toDateString() === today.toDateString())
+    .reduce((sum, e) => sum + e.amount, 0);
+
+  const budgets = {};
+  (settings || []).forEach((d) => Object.assign(budgets, d.budgets || {}));
+  const budgetCats = Object.keys(budgets);
+  const budgetLeft = budgetCats.reduce((sum, cat) => {
+    const catSpent = monthExp.filter((e) => e.category === cat).reduce((a, e) => a + e.amount, 0);
+    return sum + (budgets[cat] - catSpent);
+  }, 0);
+
+  const undone = todos.filter((t) => !t.done);
+  const dueToday = undone.filter((t) => t.dueMonth === today.getMonth() + 1 && t.dueDay === today.getDate());
+  const pendingShop = (shopping || []).filter((d) => !d.done);
+  const recentNotes = (notes || []).slice(0, 3);
+
+  return (
+    <div>
+      <div className="dash-grid">
+        <div className="dash-card" onClick={() => go("finance")}>
+          <div className="dash-label">💰 本月結餘</div>
+          <div className="dash-value" style={{color: balance >= 0 ? "#7cae6b" : "#c0564a"}}>${balance.toLocaleString()}</div>
+          <div className="dash-sub">收入 ${income.toLocaleString()} · 支出 ${spent.toLocaleString()}</div>
+        </div>
+        <div className="dash-card" onClick={() => go("finance")}>
+          <div className="dash-label">📊 預算剩餘</div>
+          <div className="dash-value">{budgetCats.length ? `$${budgetLeft.toLocaleString()}` : "未設定"}</div>
+          <div className="dash-sub">今天已花 ${todaySpent.toLocaleString()}</div>
+        </div>
+        <div className="dash-card" onClick={() => go("todo")}>
+          <div className="dash-label">📌 今日待辦</div>
+          <div className="dash-value">{undone.length} 項</div>
+          <div className="dash-sub">{dueToday.length ? `今天到期 ${dueToday.length} 項` : "今天沒有到期項目"}</div>
+        </div>
+        <div className="dash-card" onClick={() => go("shopping")}>
+          <div className="dash-label">🛒 採買還要買</div>
+          <div className="dash-value">{pendingShop.length} 項</div>
+          <div className="dash-sub">{pendingShop.slice(0,2).map((d)=>d.item).join("、") || "都買齊了 🎉"}</div>
+        </div>
+      </div>
+
+      <div className="section-title">📌 待辦（{undone.length}）</div>
+      {undone.length === 0 && <div className="empty-state">今天沒有待辦，輕鬆一下 🎉</div>}
+      {undone.slice(0, 5).map((t) => (
+        <div className="item-card" key={t.id} onClick={() => go("todo")}>
+          <div className="item-name">{t.content}
+            {t.dueMonth && <span className="due-tag">{t.dueMonth}/{t.dueDay}</span>}
+          </div>
+        </div>
+      ))}
+
+      <div className="section-title">📝 最近備忘</div>
+      {recentNotes.length === 0 && <div className="empty-state">還沒有備忘</div>}
+      {recentNotes.map((n) => (
+        <div className="item-card note-item" key={n.id}>
+          <div className="item-name">{n.content}</div>
+          <div className="item-meta">{n.sender} · {formatDate(n.timestamp)}</div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function ShoppingTab() {
+  const shopping = useCollection("shopping");
+  const expenses = useCollection("expenses");
+  const [newItem, setNewItem] = useState("");
+  if (!shopping) return <div className="loading">載入中...</div>;
+
+  const pending = shopping.filter((d) => !d.done).slice().reverse();
+  const done = shopping.filter((d) => d.done);
+  const frequent = done.filter((d) => (d.buyCount || 0) > 0)
+    .sort((a, b) => (b.buyCount || 0) - (a.buyCount || 0)).slice(0, 8);
+
+  const toggle = async (d) => {
+    if (!d.done) {
+      await db.collection("shopping").doc(d.id).update({
+        done: true, boughtBy: "網頁",
+        boughtAt: firebase.firestore.FieldValue.serverTimestamp(),
+        buyCount: firebase.firestore.FieldValue.increment(1),
+      });
+    } else {
+      await db.collection("shopping").doc(d.id).update({
+        done: false, sender: "網頁",
+        timestamp: firebase.firestore.FieldValue.serverTimestamp(),
+      });
+    }
+  };
+  const add = async () => {
+    const item = newItem.trim();
+    if (!item) return;
+    const same = shopping.find((d) => (d.item || "").trim().toLowerCase() === item.toLowerCase());
+    if (same && !same.done) { setNewItem(""); return; }
+    if (same && same.done) {
+      await db.collection("shopping").doc(same.id).update({
+        done: false, sender: "網頁",
+        timestamp: firebase.firestore.FieldValue.serverTimestamp(),
+      });
+    } else {
+      await db.collection("shopping").add({
+        groupId: mostCommonGroupId(shopping, expenses || []),
+        item, done: false, buyCount: 0, sender: "網頁",
+        timestamp: firebase.firestore.FieldValue.serverTimestamp(),
+      });
+    }
+    setNewItem("");
+  };
+  const remove = async (id) => {
+    if (!window.confirm("確定要刪除這一項嗎？")) return;
+    await db.collection("shopping").doc(id).delete();
+  };
+
+  const renderItem = (d) => (
+    <div className={`item-card todo-item ${d.done ? "done" : ""}`} key={d.id}>
+      <button className={`todo-check ${d.done ? "checked" : ""}`} onClick={() => toggle(d)}></button>
+      <div style={{flex:1}}>
+        <div className="item-name">{d.item}</div>
+        <div className="item-meta">{d.done ? `${d.boughtBy || ""} 買好了 · 買過 ${d.buyCount || 0} 次` : `${d.sender || ""} 加入`}</div>
+      </div>
+      <div className="action-row">
+        <button className="icon-btn" onClick={() => remove(d.id)}>🗑️</button>
+      </div>
+    </div>
+  );
+
+  return (
+    <div>
+      <div className="add-row">
+        <input value={newItem} onChange={(e) => setNewItem(e.target.value)}
+          onKeyDown={(e) => e.key === "Enter" && add()} placeholder="要買什麼？例如：尿布" />
+        <button className="add-btn" onClick={add}>加入</button>
+      </div>
+      {pending.length === 0 && <div className="empty-state">採買清單是空的，補給都備齊囉 🎉</div>}
+      {pending.map(renderItem)}
+      {frequent.length > 0 && <div className="section-title">🔁 常買（點圓圈再加入）</div>}
+      {frequent.map(renderItem)}
+      {done.length > frequent.length && <div className="section-title">已買</div>}
+      {done.filter((d) => !frequent.includes(d)).map(renderItem)}
+    </div>
+  );
+}
+
+function SearchResults({ query }) {
+  const expenses = useCollection("expenses");
+  const incomes = useCollection("incomes");
+  const todos = useCollection("todos");
+  const notes = useCollection("notes");
+  const shopping = useCollection("shopping");
+  const q = query.trim().toLowerCase();
+  if (!expenses || !todos) return <div className="loading">載入中...</div>;
+
+  const rows = [];
+  expenses.forEach((d) => { if (`${d.item} ${d.category} ${tagOf(d)}`.toLowerCase().includes(q))
+    rows.push({ key: "e"+d.id, icon: "💰", title: `${d.category} ${d.item} $${d.amount}`, meta: `🏷️ ${tagOf(d)} · ${formatDate(d.timestamp)}` }); });
+  (incomes || []).forEach((d) => { if (`${d.item} ${tagOf(d)}`.toLowerCase().includes(q))
+    rows.push({ key: "i"+d.id, icon: "💵", title: `${d.item} $${d.amount}`, meta: `🏷️ ${tagOf(d)} · ${formatDate(d.timestamp)}` }); });
+  todos.forEach((d) => { if ((d.content || "").toLowerCase().includes(q))
+    rows.push({ key: "t"+d.id, icon: "📌", title: `${d.done ? "✅" : "⬜"} ${d.content}`, meta: d.dueMonth ? `${d.dueMonth}/${d.dueDay} 到期` : formatDate(d.timestamp) }); });
+  (notes || []).forEach((d) => { if ((d.content || "").toLowerCase().includes(q))
+    rows.push({ key: "n"+d.id, icon: "📝", title: d.content, meta: formatDate(d.timestamp) }); });
+  (shopping || []).forEach((d) => { if ((d.item || "").toLowerCase().includes(q))
+    rows.push({ key: "s"+d.id, icon: "🛒", title: `${d.item}${d.done ? "（已買）" : "（還沒買）"}`, meta: formatDate(d.timestamp) }); });
+
+  if (rows.length === 0) return <div className="empty-state">找不到關於「{query}」的紀錄 🤔</div>;
+  return (
+    <div>
+      <div className="section-title">🔍 「{query}」共 {rows.length} 筆</div>
+      {rows.slice(0, 50).map((r) => (
+        <div className="item-card" key={r.key}>
+          <div className="item-name">{r.icon} {r.title}</div>
+          <div className="item-meta">{r.meta}</div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function QuickAdd({ onClose }) {
+  const expenses = useCollection("expenses");
+  const todos = useCollection("todos");
+  const shopping = useCollection("shopping");
+  const [type, setType] = useState("expense");
+  const [item, setItem] = useState("");
+  const [amount, setAmount] = useState("");
+  const [category, setCategory] = useState("餐飲");
+  const [tag, setTag] = useState("家用");
+  const [saving, setSaving] = useState(false);
+
+  const save = async () => {
+    const name = item.trim();
+    if (!name || saving) return;
+    const amt = Math.round(parseFloat(amount) || 0);
+    if (type === "expense" && amt <= 0) { window.alert("請輸入正確金額"); return; }
+    setSaving(true);
+    const groupId = mostCommonGroupId(expenses || [], todos || [], shopping || []);
+    const base = { groupId, sender: "網頁", timestamp: firebase.firestore.FieldValue.serverTimestamp() };
+    try {
+      if (type === "expense") {
+        await db.collection("expenses").add({ ...base, category, item: name, amount: amt, tag, yearMonth: currentYearMonth() });
+      } else if (type === "todo") {
+        await db.collection("todos").add({ ...base, content: name, done: false, dueMonth: null, dueDay: null, remindedDate: null });
+      } else if (type === "shopping") {
+        await db.collection("shopping").add({ ...base, item: name, done: false, buyCount: 0 });
+      } else {
+        await db.collection("notes").add({ ...base, content: name });
+      }
+      onClose();
+    } catch (e) {
+      window.alert("儲存失敗，請再試一次");
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="sheet-mask" onClick={onClose}>
+      <div className="sheet" onClick={(e) => e.stopPropagation()}>
+        <div className="sheet-title">＋ 快速新增</div>
+        <div className="chip-row">
+          {[["expense","💰 記帳"],["todo","📌 待辦"],["shopping","🛒 採買"],["note","📝 備忘"]].map(([k,label]) => (
+            <button key={k} className={`chip ${type===k?"active":""}`} onClick={() => setType(k)}>{label}</button>
+          ))}
+        </div>
+        <div className="edit-form">
+          <input value={item} onChange={(e) => setItem(e.target.value)}
+            placeholder={type === "expense" ? "項目，例如：午餐" : "內容"} autoFocus />
+          {type === "expense" && (
+            <React.Fragment>
+              <div className="edit-form-row">
+                <select value={category} onChange={(e) => setCategory(e.target.value)}>
+                  {CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
+                </select>
+                <input type="number" inputMode="numeric" value={amount}
+                  onChange={(e) => setAmount(e.target.value)} placeholder="金額" />
+              </div>
+              <div className="chip-row" style={{marginBottom:0}}>
+                {TAGS.map((t) => (
+                  <button key={t} className={`chip ${tag===t?"active":""}`} onClick={() => setTag(t)}>🏷️ {t}</button>
+                ))}
+              </div>
+            </React.Fragment>
+          )}
+          <div className="edit-btns">
+            <button className="btn-save" onClick={save} disabled={saving}>{saving ? "儲存中..." : "儲存"}</button>
+            <button className="btn-cancel" onClick={onClose}>取消</button>
+          </div>
+        </div>
+      </div>
     </div>
   );
 }
 
 function App() {
   const [unlocked, setUnlocked] = useState(localStorage.getItem("jarvis_unlocked") === "1");
-  const [tab, setTab] = useState("expense");
+  const [tab, setTab] = useState("home");
+  const [moreTab, setMoreTab] = useState("note");
+  const [query, setQuery] = useState("");
+  const [showAdd, setShowAdd] = useState(false);
 
   if (!unlocked) return <PasswordGate onUnlock={() => setUnlocked(true)} />;
+
+  const NAV = [
+    ["home", "🏠", "首頁"],
+    ["finance", "💰", "財務"],
+    ["todo", "📌", "待辦"],
+    ["shopping", "🛒", "採買"],
+    ["more", "☰", "更多"],
+  ];
 
   return (
     <div className="app-container">
@@ -649,17 +1051,40 @@ function App() {
         <div className="header-title">家庭小管家</div>
         <div className="header-sub">JARVIS · HOUSEHOLD LEDGER</div>
       </div>
-      <div className="tabs">
-        <div className={`tab ${tab==="expense"?"active":""}`} data-k="expense" onClick={() => setTab("expense")}>記帳</div>
-        <div className={`tab ${tab==="todo"?"active":""}`} data-k="todo" onClick={() => setTab("todo")}>待辦</div>
-        <div className={`tab ${tab==="note"?"active":""}`} data-k="note" onClick={() => setTab("note")}>備忘</div>
-        <div className={`tab ${tab==="help"?"active":""}`} data-k="help" onClick={() => setTab("help")}>說明</div>
+      <div className="search-wrap">
+        <input className="search-input" value={query} onChange={(e) => setQuery(e.target.value)}
+          placeholder="🔍 搜尋記帳 / 待辦 / 備忘 / 採買" />
       </div>
       <div className="content">
-        {tab === "expense" && <ExpenseTab />}
-        {tab === "todo" && <TodoTab />}
-        {tab === "note" && <NoteTab />}
-        {tab === "help" && <HelpTab />}
+        {query.trim() ? (
+          <SearchResults query={query} />
+        ) : (
+          <React.Fragment>
+            {tab === "home" && <Dashboard go={setTab} />}
+            {tab === "finance" && <ExpenseTab />}
+            {tab === "todo" && <TodoTab />}
+            {tab === "shopping" && <ShoppingTab />}
+            {tab === "more" && (
+              <div>
+                <div className="chip-row">
+                  <button className={`chip ${moreTab==="note"?"active":""}`} onClick={() => setMoreTab("note")}>📝 備忘</button>
+                  <button className={`chip ${moreTab==="help"?"active":""}`} onClick={() => setMoreTab("help")}>說明</button>
+                </div>
+                {moreTab === "note" ? <NoteTab /> : <HelpTab />}
+              </div>
+            )}
+          </React.Fragment>
+        )}
+      </div>
+      <button className="fab" onClick={() => setShowAdd(true)} aria-label="快速新增">＋</button>
+      {showAdd && <QuickAdd onClose={() => setShowAdd(false)} />}
+      <div className="bottom-nav">
+        {NAV.map(([k, icon, label]) => (
+          <div key={k} className={`nav-item ${tab===k && !query.trim() ? "active" : ""}`}
+            onClick={() => { setTab(k); setQuery(""); }}>
+            <span className="nav-icon">{icon}</span>{label}
+          </div>
+        ))}
       </div>
     </div>
   );

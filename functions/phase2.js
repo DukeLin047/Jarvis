@@ -9,7 +9,7 @@
 module.exports = function createPhase2(deps) {
   const {
     db, admin, replyQuick, replyMessage, taipeiNow, formatDate,
-    yearMonthOf, categories, geminiParseMedia, downloadLineContent,
+    yearMonthOf, categories, tags, geminiParseMedia, downloadLineContent,
   } = deps;
   const FV = () => admin.firestore.FieldValue;
   const PENDING_MS = 30 * 60 * 1000;
@@ -34,8 +34,8 @@ module.exports = function createPhase2(deps) {
 
   function describe(p) {
     const lines = [`${INTENT_LABEL[p.intent] || p.intent}`];
-    if (p.intent === "expense") lines.push(`${p.category} - ${p.item}`, `金額：$${p.amount}`);
-    else if (p.intent === "income") lines.push(`${p.item}`, `金額：$${p.amount}`);
+    if (p.intent === "expense") lines.push(`${p.category} - ${p.item}`, `金額：$${p.amount}`, `🏷️ 分帳：${p.tag || "家用"}`);
+    else if (p.intent === "income") lines.push(`${p.item}`, `金額：$${p.amount}`, `🏷️ 分帳：${p.tag || "家用"}`);
     else if (p.intent === "shopping") lines.push(`「${p.item}」`);
     else lines.push(`「${p.content}」`);
     if (p.transcript) lines.push(`\n🎧 辨識內容：${String(p.transcript).slice(0, 200)}`);
@@ -108,6 +108,7 @@ module.exports = function createPhase2(deps) {
       sender: senderName,
       intent,
       category: categories.includes(parsed.category) ? parsed.category : "其他",
+      tag: (tags || []).includes(parsed.tag) ? parsed.tag : "家用",
       item: item || text,
       amount,
       content: text || item,
@@ -137,14 +138,15 @@ module.exports = function createPhase2(deps) {
       case "expense":
         await db.collection("expenses").add({
           ...base, category: p.category, item: p.item, amount: p.amount,
-          yearMonth: yearMonthOf(now),
+          tag: p.tag || "家用", yearMonth: yearMonthOf(now),
         });
-        return `已記帳 ✅\n${p.category} - ${p.item}\n金額：$${p.amount}\n日期：${formatDate(now)}`;
+        return `已記帳 ✅\n${p.category} - ${p.item}\n金額：$${p.amount}\n🏷️ 分帳：${p.tag || "家用"}\n日期：${formatDate(now)}`;
       case "income":
         await db.collection("incomes").add({
-          ...base, item: p.item, amount: p.amount, yearMonth: yearMonthOf(now),
+          ...base, item: p.item, amount: p.amount,
+          tag: p.tag || "家用", yearMonth: yearMonthOf(now),
         });
-        return `已記錄收入 ✅\n${p.item}\n金額：$${p.amount}\n日期：${formatDate(now)}`;
+        return `已記錄收入 ✅\n${p.item}\n金額：$${p.amount}\n🏷️ 分帳：${p.tag || "家用"}\n日期：${formatDate(now)}`;
       case "todo": {
         let dueMonth = null, dueDay = null;
         const m = String(p.content).match(/(\d{1,2})[\/月](\d{1,2})日?/);
@@ -199,7 +201,7 @@ module.exports = function createPhase2(deps) {
       await replyMessage(replyToken, "沒有權限操作這一項");
       return true;
     }
-    if (p.status !== "pending") {
+    if (p.status !== "pending" && p.status !== "editing") {
       await replyMessage(replyToken, "這一項已經處理過了，不會重複記錄 ✅");
       return true;
     }
@@ -215,6 +217,15 @@ module.exports = function createPhase2(deps) {
       return true;
     }
     if (action === "edit") {
+      if (p.intent === "expense" || p.intent === "income") {
+        await snap.ref.update({ status: "editing", editAtMs: Date.now() });
+        await replyQuick(
+          replyToken,
+          `✏️ 修改金額\n${describe(p)}\n\n請直接回覆正確金額數字就好，例如：280\n（30 分鐘內有效，改完我會再讓你確認一次）`,
+          [btn("❌ 取消這筆", `p2:cancel:${id}`)]
+        );
+        return true;
+      }
       await snap.ref.update({ status: "cancelled" });
       await replyMessage(
         replyToken,
@@ -223,6 +234,10 @@ module.exports = function createPhase2(deps) {
       return true;
     }
     if (action === "confirm") {
+      if (p.status === "editing") {
+        await replyMessage(replyToken, "先回覆正確金額數字，我改好再讓你確認 ✏️");
+        return true;
+      }
       // 先標記完成再寫入，避免連點兩次重複入帳
       await snap.ref.update({ status: "done" });
       const text = await executePending(p, groupId, senderName);
@@ -232,10 +247,46 @@ module.exports = function createPhase2(deps) {
     return false;
   }
 
+  // ---------- 修改金額：點 ✏️ 後回覆數字 ----------
+
+  async function routeEditAmount(text, groupId, senderName, replyToken) {
+    const m = String(text).trim().match(/^(?:改金額\s*)?\$?([\d,]+(?:\.\d+)?)\s*元?$/);
+    if (!m) return false;
+    const amount = Math.round(parseFloat(m[1].replace(/,/g, "")));
+    if (!amount || amount <= 0) return false;
+
+    const docs = await fetchDocs("pendingInbox", groupId);
+    const editing = docs
+      .filter((d) => d.data.status === "editing")
+      .sort((a, b) => (b.data.editAtMs || 0) - (a.data.editAtMs || 0));
+    const mine = editing.filter((d) => d.data.sender === senderName);
+    const target = mine[0] || editing[0];
+    if (!target) return false;
+
+    const p = target.data;
+    if (Date.now() - (p.createdAtMs || 0) > PENDING_MS) {
+      await target.ref.update({ status: "expired" });
+      await replyMessage(replyToken, "這一項放太久過期了（超過 30 分鐘），請重新傳送一次 🙏");
+      return true;
+    }
+    await target.ref.update({ amount, status: "pending" });
+    const updated = { ...p, amount };
+    await replyQuick(
+      replyToken,
+      `✏️ 金額改好了，這樣對嗎？\n\n${describe(updated)}\n\n確認後我才會記錄。`,
+      [
+        btn("✅ 確認無誤", `p2:confirm:${target.id}`),
+        btn("✏️ 再改金額", `p2:edit:${target.id}`),
+        btn("❌ 取消", `p2:cancel:${target.id}`),
+      ]
+    );
+    return true;
+  }
+
   // ---------- 全域搜尋問答 ----------
 
   const SEARCH_SOURCES = [
-    { col: "expenses", label: "記帳", fields: ["item", "category"] },
+    { col: "expenses", label: "記帳", fields: ["item", "category", "tag"] },
     { col: "incomes", label: "收入", fields: ["item"] },
     { col: "todos", label: "待辦", fields: ["content"] },
     { col: "notes", label: "備忘", fields: ["content"] },
@@ -249,7 +300,7 @@ module.exports = function createPhase2(deps) {
     const x = d.data;
     switch (src.col) {
       case "expenses":
-        return `・[${src.label} ${date}] ${x.category} ${x.item} $${x.amount}`;
+        return `・[${src.label} ${date}] ${x.category} ${x.item} $${x.amount}${x.tag && x.tag !== "家用" ? ` 🏷️${x.tag}` : ""}`;
       case "incomes":
         return `・[${src.label} ${date}] ${x.item} $${x.amount}`;
       case "todos": {
@@ -315,5 +366,5 @@ module.exports = function createPhase2(deps) {
     return search(m[1], groupId, replyToken);
   }
 
-  return { handleMedia, routePostback, routeText, search };
+  return { handleMedia, routePostback, routeText, routeEditAmount, search };
 };

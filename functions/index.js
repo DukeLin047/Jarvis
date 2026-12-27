@@ -10,6 +10,14 @@ const LINE_CHANNEL_SECRET = process.env.LINE_CHANNEL_SECRET;
 const LINE_CHANNEL_ACCESS_TOKEN = process.env.LINE_CHANNEL_ACCESS_TOKEN;
 
 const CATEGORIES = ["餐飲", "交通", "生活用品", "醫療", "娛樂", "其他"];
+const TAGS = ["家用", "工作", "個人"];
+
+// 分帳標籤：#工作 / #個人 / #家用，或自訂 #標籤；沒寫預設家用
+function extractTag(text) {
+  let tag = "家用";
+  const rest = String(text).replace(/#(\S+)/g, (m, t) => { tag = t.slice(0, 10); return " "; });
+  return { tag, rest: rest.replace(/\s+/g, " ").trim() };
+}
 
 function formatDate(date) {
   const taipei = new Date(date.toLocaleString("en-US", { timeZone: "Asia/Taipei" }));
@@ -142,8 +150,8 @@ async function geminiParseMedia(mimeType, base64, messageType) {
   const kind = messageType === "audio" ? "語音" : "照片";
   const prompt = `你是家庭記帳助手的辨識引擎。使用者傳了一${messageType === "audio" ? "段" : "張"}${kind}，請辨識後只輸出 JSON，不要其他文字。
 可用類別：${CATEGORIES.join("、")}。
-格式：{"intent":"expense|income|todo|note|shopping|chat","category":"類別或空字串","item":"項目名稱","amount":金額數字或0,"content":"待辦或備忘內容","transcript":"語音逐字稿，或照片文字重點","reply":"intent 為 chat 時的簡短回覆"}
-規則：語音先轉成文字再判斷；收據/發票照片抓總金額與店家或品項，是 expense；東西快沒了、要買但還沒買是 shopping（item 填物品名）；已花錢是 expense；收到錢是 income；要做的事是 todo（content 保留日期文字）；記住資訊是 note；金額看不清楚或沒有就填 0，絕對不要編造；無法歸類是 chat。`;
+格式：{"intent":"expense|income|todo|note|shopping|chat","category":"類別或空字串","item":"項目名稱","amount":金額數字或0,"content":"待辦或備忘內容","tag":"家用|工作|個人","transcript":"語音逐字稿，或照片文字重點","reply":"intent 為 chat 時的簡短回覆"}
+規則：語音先轉成文字再判斷；收據/發票照片抓總金額與店家或品項，是 expense；東西快沒了、要買但還沒買是 shopping（item 填物品名）；已花錢是 expense；收到錢是 income；要做的事是 todo（content 保留日期文字）；記住資訊是 note；金額看不清楚或沒有就填 0，絕對不要編造；無法歸類是 chat。tag 分帳：提到工作/公司/客戶是工作，個人花費是個人，沒提到是家用。`;
   const res = await fetch(
     "https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent",
     {
@@ -169,7 +177,7 @@ async function geminiParseMedia(mimeType, base64, messageType) {
 
 const phase2 = require("./phase2")({
   db, admin, replyQuick, replyMessage, taipeiNow, formatDate, yearMonthOf,
-  categories: CATEGORIES, geminiParseMedia, downloadLineContent,
+  categories: CATEGORIES, tags: TAGS, geminiParseMedia, downloadLineContent,
 });
 
 async function phase1Route(text, event, replyToken) {
@@ -186,7 +194,8 @@ async function phase1Route(text, event, replyToken) {
 // ---------- 記帳（支出） ----------
 
 function parseExpense(text) {
-  const tokens = text.trim().split(/\s+/).filter(Boolean);
+  const { tag, rest } = extractTag(text);
+  const tokens = rest.split(/\s+/).filter(Boolean);
   if (tokens.length < 2) return null;
 
   const amountStr = tokens[tokens.length - 1];
@@ -204,7 +213,7 @@ function parseExpense(text) {
   const item = itemTokens.join(" ").trim();
   if (!item) return null;
 
-  return { category, item, amount };
+  return { category, item, amount, tag };
 }
 
 async function checkBudgetWarning(groupId, category) {
@@ -279,6 +288,7 @@ async function handleEditExpense(text, groupId, senderName, replyToken) {
     category: parsed.category,
     item: parsed.item,
     amount: parsed.amount,
+    tag: parsed.tag,
     editedBy: senderName,
     editedAt: admin.firestore.FieldValue.serverTimestamp(),
   });
@@ -306,6 +316,7 @@ async function handleAddExpense(text, groupId, senderName, replyToken) {
     category: parsed.category,
     item: parsed.item,
     amount: parsed.amount,
+    tag: parsed.tag,
     sender: senderName,
     yearMonth,
     timestamp: admin.firestore.FieldValue.serverTimestamp(),
@@ -315,7 +326,7 @@ async function handleAddExpense(text, groupId, senderName, replyToken) {
 
   await replyMessage(
     replyToken,
-    `已記帳 ✅\n${parsed.category} - ${parsed.item}\n金額: $${parsed.amount}\n日期: ${formatDate(now)}\n記錄人: ${senderName}${warning}`
+    `已記帳 ✅\n${parsed.category} - ${parsed.item}\n金額: $${parsed.amount}\n🏷️ 分帳: ${parsed.tag}\n日期: ${formatDate(now)}\n記錄人: ${senderName}${warning}`
   );
 }
 
@@ -330,6 +341,10 @@ async function handleQueryExpense(text, groupId, replyToken) {
   if (arg && CATEGORIES.includes(arg)) {
     docs = docs.filter((d) => d.category === arg);
     title = `📊 本月「${arg}」明細`;
+  } else if (arg && (TAGS.includes(arg) || arg.startsWith("#"))) {
+    const tag = arg.replace(/^#/, "");
+    docs = docs.filter((d) => (d.tag || "家用") === tag);
+    title = `📊 本月🏷️「${tag}」明細`;
   }
 
   if (docs.length === 0) {
@@ -339,7 +354,7 @@ async function handleQueryExpense(text, groupId, replyToken) {
 
   docs.sort((a, b) => (b.timestamp?.toMillis?.() || 0) - (a.timestamp?.toMillis?.() || 0));
 
-  if (arg && CATEGORIES.includes(arg)) {
+  if (arg && (CATEGORIES.includes(arg) || TAGS.includes(arg) || arg.startsWith("#"))) {
     const lines = docs
       .slice(0, 15)
       .map((d) => `・${formatDate(d.timestamp?.toDate?.() || new Date())} ${d.item} $${d.amount} (${d.sender})`);
@@ -355,6 +370,11 @@ async function handleQueryExpense(text, groupId, replyToken) {
     const lines = Object.entries(byCategory)
       .sort((a, b) => b[1] - a[1])
       .map(([cat, amt]) => `・${cat}: $${amt}`);
+    const byTag = {};
+    for (const d of docs) byTag[d.tag || "家用"] = (byTag[d.tag || "家用"] || 0) + d.amount;
+    const tagLines = Object.entries(byTag)
+      .sort((a, b) => b[1] - a[1])
+      .map(([t, amt]) => `・🏷️${t}: $${amt}`);
 
     const incomeSnap = await db.collection("incomes").where("groupId", "==", groupId).get();
     const incomeTotal = incomeSnap.docs
@@ -365,7 +385,7 @@ async function handleQueryExpense(text, groupId, replyToken) {
 
     await replyMessage(
       replyToken,
-      `${title}\n${lines.join("\n")}\n\n支出總計: $${total}\n收入總計: $${incomeTotal}\n結餘: $${balance}\n\n輸入「查帳 類別」可看明細`
+      `${title}\n${lines.join("\n")}\n\n【分帳】\n${tagLines.join("\n")}\n\n支出總計: $${total}\n收入總計: $${incomeTotal}\n結餘: $${balance}\n\n輸入「查帳 類別」或「查帳 工作」可看明細`
     );
   }
 }
@@ -373,14 +393,15 @@ async function handleQueryExpense(text, groupId, replyToken) {
 // ---------- 收入 ----------
 
 function parseIncome(text) {
-  const tokens = text.trim().split(/\s+/).filter(Boolean);
+  const { tag, rest } = extractTag(text);
+  const tokens = rest.split(/\s+/).filter(Boolean);
   if (tokens.length < 2) return null;
   const amountStr = tokens[tokens.length - 1];
   const amount = parseFloat(amountStr.replace(/[,元]/g, ""));
   if (isNaN(amount)) return null;
   const item = tokens.slice(0, -1).join(" ").trim();
   if (!item) return null;
-  return { item, amount };
+  return { item, amount, tag };
 }
 
 async function handleAddIncome(text, groupId, senderName, replyToken) {
@@ -396,6 +417,7 @@ async function handleAddIncome(text, groupId, senderName, replyToken) {
     groupId,
     item: parsed.item,
     amount: parsed.amount,
+    tag: parsed.tag,
     sender: senderName,
     yearMonth,
     timestamp: admin.firestore.FieldValue.serverTimestamp(),
@@ -403,7 +425,7 @@ async function handleAddIncome(text, groupId, senderName, replyToken) {
 
   await replyMessage(
     replyToken,
-    `已記錄收入 ✅\n${parsed.item}\n金額: $${parsed.amount}\n日期: ${formatDate(now)}\n記錄人: ${senderName}`
+    `已記錄收入 ✅\n${parsed.item}\n金額: $${parsed.amount}\n🏷️ 分帳: ${parsed.tag}\n日期: ${formatDate(now)}\n記錄人: ${senderName}`
   );
 }
 
@@ -913,7 +935,7 @@ const HELP_TEXT_1 = `🏠 家庭小管家 使用說明 (1/2)
 ・刪除記帳 關鍵字
   例: 刪除記帳 午餐
 
-可用類別: ${CATEGORIES.join("/")}
+可用類別: ${CATEGORIES.join("/")}\n分帳標籤: 加 #工作 或 #個人（沒加預設家用）\n  例: 記帳 交通 計程車 200 #工作\n・查帳 工作 → 看該分帳明細
 
 【💵 收入】
 ・收入 項目 金額
@@ -968,7 +990,7 @@ const HELP_TEXT_2 = `🏠 家庭小管家 使用說明 (2/2)
 ・晚間清倉 → 一次一項處理未完成待辦
 
 【📥 萬用收件匣】
-・直接傳語音或照片（例如收據）→ AI 辨識後按「確認」才記錄
+・直接傳語音或照片（例如收據）→ AI 辨識後按「確認」才記錄\n・金額辨識錯按「✏️ 修改內容」，回覆正確數字就改好
 ・也可以打字：「晚餐 280」「明天買尿布」
 
 【🔍 全域搜尋】
@@ -1053,8 +1075,8 @@ async function aiParseIntent(text) {
   if (!key) return { error: "no_key" };
   const prompt = `你是家庭記帳助手的意圖解析器。把使用者訊息解析成 JSON，只輸出 JSON，不要其他文字。
 可用類別：${CATEGORIES.join("、")}。
-格式：{"intent":"expense|income|todo|note|shopping|query_expense|query_todo|search|chat","category":"類別或空字串","item":"項目名稱","amount":金額數字或0,"content":"待辦或備忘內容","keywords":["搜尋關鍵字"],"reply":"intent 為 chat 時的簡短回覆"}
-規則：東西快沒了、要買但還沒買、提醒採買是 shopping（item 填物品名）；已經花錢買了、花錢、付費是 expense；領薪水、收到錢是 income；要做的事是 todo；記住資訊是 note；問本月花了多少是 query_expense；問目前待辦清單是 query_todo；問過去某筆紀錄或某件事的日期（例如「上次尿布買多少」「佑佑下次回診哪天」「上次聚餐花多少」）是 search，keywords 抽出核心名詞（例如 ["尿布"]、["回診"]）；其他閒聊是 chat。
+格式：{"intent":"expense|income|todo|note|shopping|query_expense|query_todo|search|chat","category":"類別或空字串","item":"項目名稱","amount":金額數字或0,"content":"待辦或備忘內容","tag":"家用|工作|個人","keywords":["搜尋關鍵字"],"reply":"intent 為 chat 時的簡短回覆"}
+規則：東西快沒了、要買但還沒買、提醒採買是 shopping（item 填物品名）；已經花錢買了、花錢、付費是 expense；領薪水、收到錢是 income；要做的事是 todo；記住資訊是 note；問本月花了多少是 query_expense；問目前待辦清單是 query_todo；問過去某筆紀錄或某件事的日期（例如「上次尿布買多少」「佑佑下次回診哪天」「上次聚餐花多少」）是 search，keywords 抽出核心名詞（例如 ["尿布"]、["回診"]）；其他閒聊是 chat。tag 分帳：提到工作/公司/客戶是工作，個人是個人，沒提到或 #家用 是家用，#工作/#個人 直接採用。
 訊息：${text}`;
   const res = await fetch(
     "https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent",
@@ -1081,11 +1103,11 @@ async function handleAiNaturalLanguage(text, groupId, senderName, replyToken) {
   switch (parsed.intent) {
     case "expense":
       if (!parsed.item || amount <= 0) return false;
-      await handleAddExpense(`${parsed.category || ""} ${parsed.item} ${amount}`.trim(), groupId, senderName, replyToken);
+      await handleAddExpense(`${parsed.category || ""} ${parsed.item} ${amount} #${parsed.tag || "家用"}`.trim(), groupId, senderName, replyToken);
       return true;
     case "income":
       if (!parsed.item || amount <= 0) return false;
-      await handleAddIncome(`${parsed.item} ${amount}`, groupId, senderName, replyToken);
+      await handleAddIncome(`${parsed.item} ${amount} #${parsed.tag || "家用"}`, groupId, senderName, replyToken);
       return true;
     case "todo":
       if (!parsed.content) return false;
@@ -1167,6 +1189,15 @@ exports.lineWebhook = onRequest(async (req, res) => {
       const replyToken = event.replyToken;
 
       try {
+        if (/^(?:改金額\s*)?\$?[\d,]+(?:\.\d+)?\s*元?$/.test(text)) {
+          const senderName = await getDisplayName(event.source);
+          if (await phase2.routeEditAmount(text, groupId, senderName, replyToken)) {
+            // 收件匣修改金額已處理
+          } else {
+            await handleAiNaturalLanguage(text, groupId, senderName, replyToken);
+          }
+        } else if (false) {
+        } else {
         const dateMatch = text.match(/^查\s*(?:(\d{4})\/)?(\d{1,2})\/(\d{1,2})$/);
         if (dateMatch) {
           const year = dateMatch[1] ? parseInt(dateMatch[1], 10) : null;
@@ -1227,6 +1258,7 @@ exports.lineWebhook = onRequest(async (req, res) => {
           // 不符合固定指令格式時，交給 AI 自然語言解析
           const senderName = await getDisplayName(event.source);
           await handleAiNaturalLanguage(text, groupId, senderName, replyToken);
+        }
         }
       } catch (err) {
         console.error(err);
