@@ -11,6 +11,9 @@
 <script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
 <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
 <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+<script>
+  (function(){ try { document.documentElement.dataset.theme = localStorage.getItem("jarvis_theme") || "dark"; } catch(e){ document.documentElement.dataset.theme = "dark"; } })();
+</script>
 <style>
   :root {
     --navy: #1b2430;
@@ -271,6 +274,187 @@
   }
   .item-card { border-radius: 12px; }
   .item-name { font-size: 16px; }
+
+  /* ===== Tech style redesign (2026-12-27): dark neon glass + light theme ===== */
+  :root, html[data-theme="dark"] {
+    --navy: #0b1220;
+    --navy-deep: #05080f;
+    --parchment: #eef6ff;
+    --gold: #00e5ff;
+    --clay: #ff8a5c;
+    --sage: #3ddc97;
+    --dusty-blue: #5ea8ff;
+    --glass: rgba(255,255,255,0.055);
+    --glass-border: rgba(0,229,255,0.20);
+    --muted: rgba(220,238,255,0.62);
+    --faint: rgba(220,238,255,0.42);
+    --grad: linear-gradient(135deg, #0066ff 0%, #00e5ff 100%);
+    --on-grad: #001826;
+    --glow: 0 0 18px rgba(0,229,255,0.35);
+  }
+  html[data-theme="light"] {
+    --navy: #f2f6fc;
+    --navy-deep: #e3ebf5;
+    --parchment: #0d1b2e;
+    --gold: #0077e6;
+    --clay: #d95f26;
+    --sage: #1d9e6c;
+    --dusty-blue: #2f6fd0;
+    --glass: rgba(255,255,255,0.72);
+    --glass-border: rgba(0,119,230,0.22);
+    --muted: rgba(13,27,46,0.66);
+    --faint: rgba(13,27,46,0.45);
+    --grad: linear-gradient(135deg, #0066ff 0%, #00b8d9 100%);
+    --on-grad: #ffffff;
+    --glow: 0 6px 18px rgba(0,119,230,0.25);
+  }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Noto Sans TC", sans-serif;
+    background:
+      radial-gradient(600px 320px at 85% -60px, rgba(0,229,255,0.16), transparent 60%),
+      radial-gradient(520px 300px at -10% 12%, rgba(0,102,255,0.14), transparent 60%),
+      var(--navy-deep);
+    background-attachment: scroll;
+  }
+  html[data-theme="light"] body {
+    background:
+      radial-gradient(600px 320px at 85% -60px, rgba(0,184,217,0.18), transparent 60%),
+      radial-gradient(520px 300px at -10% 12%, rgba(0,102,255,0.12), transparent 60%),
+      var(--navy-deep);
+  }
+  .app-container { background: transparent; }
+
+  /* glass cards */
+  .gate-card, .summary-card, .item-card, .calendar-card, .help-cmd, .dash-card {
+    background: var(--glass);
+    -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px);
+    border: 1px solid var(--glass-border);
+    border-radius: 16px;
+    box-shadow: 0 10px 30px rgba(0,0,0,0.28), inset 0 1px 0 rgba(255,255,255,0.08);
+  }
+  html[data-theme="light"] .gate-card, html[data-theme="light"] .summary-card,
+  html[data-theme="light"] .item-card, html[data-theme="light"] .calendar-card,
+  html[data-theme="light"] .help-cmd, html[data-theme="light"] .dash-card {
+    box-shadow: 0 10px 26px rgba(13,27,46,0.10), inset 0 1px 0 rgba(255,255,255,0.7);
+  }
+  .gate { background: transparent; }
+  .gate-title, .header-title {
+    font-family: -apple-system, BlinkMacSystemFont, "Noto Sans TC", sans-serif;
+    background: var(--grad); -webkit-background-clip: text; background-clip: text;
+    -webkit-text-fill-color: transparent; color: var(--gold);
+  }
+  .header { position: relative; border-bottom: 1px solid var(--glass-border); }
+  .header-sub, .gate-sub, .summary-title, .dash-label, .dash-sub, .item-meta,
+  .help-cmd-example, .help-note, .calendar-weekday, .empty-state, .loading {
+    color: var(--muted);
+  }
+  .balance-row, .bar-label, .bar-amt, .calendar-day { color: var(--muted); }
+  .balance-row b, .help-cmd-syntax { color: var(--parchment); }
+  .section-title, .help-section-title, .sheet-title { color: var(--gold); }
+
+  /* inputs */
+  .gate input, .search-input, .add-row input, .edit-form input, .edit-form select, .month-select {
+    background: var(--glass); border: 1px solid var(--glass-border); color: var(--parchment);
+    border-radius: 12px; min-height: 48px;
+  }
+  .search-wrap { background: transparent; -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); }
+  .gate input:focus, .search-input:focus, .add-row input:focus,
+  .edit-form input:focus, .edit-form select:focus {
+    outline: none; border-color: var(--gold); box-shadow: var(--glow);
+  }
+  .month-select { color: var(--gold); }
+
+  /* gradient buttons */
+  .gate button, .add-btn, .btn-save, .chip.active, .fab {
+    background: var(--grad); color: var(--on-grad); border: none; border-radius: 12px;
+    box-shadow: var(--glow); min-height: 48px;
+  }
+  .fab { border-radius: 50%; }
+  .btn-cancel { background: var(--glass); color: var(--parchment); border: 1px solid var(--glass-border); }
+  .edit-btns button { min-height: 48px; border-radius: 12px; }
+  .chip {
+    background: var(--glass); border: 1px solid var(--glass-border); color: var(--muted);
+    min-height: 48px; padding: 10px 16px;
+  }
+  .chip.active { color: var(--on-grad); }
+
+  /* big tabular numbers, small labels */
+  .dash-value {
+    font-family: -apple-system, BlinkMacSystemFont, "Noto Sans TC", sans-serif;
+    font-size: 32px; font-weight: 800; letter-spacing: -0.5px;
+    font-variant-numeric: tabular-nums; color: var(--parchment);
+  }
+  .summary-total {
+    font-family: -apple-system, BlinkMacSystemFont, "Noto Sans TC", sans-serif;
+    font-size: 38px; font-weight: 800; letter-spacing: -0.5px;
+    font-variant-numeric: tabular-nums; color: var(--parchment);
+  }
+  .item-amt { font-size: 19px; font-weight: 800; font-variant-numeric: tabular-nums; }
+  .bar-amt, .balance-row b { font-variant-numeric: tabular-nums; }
+  .dash-label, .summary-title { font-size: 12px; letter-spacing: 1.5px; }
+
+  /* gradient-feel bars */
+  .bar-track { height: 10px; border-radius: 999px; background: rgba(127,160,200,0.18); }
+  .bar-fill {
+    border-radius: 999px; transition: width 0.6s ease;
+    box-shadow: inset 0 1px 0 rgba(255,255,255,0.45), 0 0 10px rgba(0,229,255,0.25);
+    filter: saturate(1.25) brightness(1.08);
+  }
+
+  /* tags */
+  .cat-tag { background: rgba(255,138,92,0.16); color: var(--clay); }
+  .due-tag { background: rgba(0,229,255,0.14); color: var(--gold); }
+  .tag-tag { background: rgba(94,168,255,0.18); color: var(--dusty-blue); }
+
+  /* calendar */
+  .calendar-day { background: var(--glass); border-radius: 10px; min-height: 44px; }
+  .calendar-day.has-data { color: var(--clay); background: rgba(255,138,92,0.14); }
+  .calendar-day.selected { background: var(--grad); color: var(--on-grad); }
+  .calendar-day.selected .calendar-dot { background: var(--on-grad); }
+  .calendar-clear { color: var(--gold); min-height: 48px; display: flex; align-items: center; justify-content: center; }
+
+  /* bottom nav: glass, safe-area, 48px+ targets */
+  .bottom-nav {
+    background: var(--glass);
+    -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px);
+    border-top: 1px solid var(--glass-border);
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  .nav-item { color: var(--muted); min-height: 60px; padding: 10px 0 8px; position: relative; }
+  .nav-item.active { color: var(--gold); }
+  .nav-item.active::after {
+    content: ""; position: absolute; left: 50%; bottom: 4px; transform: translateX(-50%);
+    width: 22px; height: 3px; border-radius: 999px; background: var(--grad); box-shadow: var(--glow);
+  }
+
+  /* sheet */
+  .sheet {
+    background: var(--navy); border-top: 1px solid var(--glass-border);
+    border-radius: 22px 22px 0 0; box-shadow: 0 -12px 40px rgba(0,0,0,0.35);
+  }
+
+  /* press feedback */
+  button, .nav-item, .dash-card, .chip, .calendar-day, .tab, .icon-btn, .todo-check {
+    transition: transform 0.15s ease, box-shadow 0.15s ease, opacity 0.15s ease;
+    -webkit-tap-highlight-color: transparent;
+  }
+  button:active, .nav-item:active, .dash-card:active, .chip:active,
+  .calendar-day:active, .tab:active, .fab:active { transform: scale(0.97); }
+  .icon-btn { min-width: 48px; min-height: 48px; color: var(--muted); }
+  .todo-check { width: 30px; height: 30px; }
+  .todo-check.checked { background: var(--sage); }
+  .todo-check.checked::after { color: #04241a; }
+  .tab { min-height: 48px; display: flex; align-items: center; justify-content: center; }
+  .gate-error { color: var(--clay); }
+
+  /* theme toggle */
+  .theme-toggle {
+    position: absolute; top: 14px; right: 14px; width: 48px; height: 48px;
+    border-radius: 50%; border: 1px solid var(--glass-border);
+    background: var(--glass); color: var(--gold); font-size: 20px; cursor: pointer;
+    -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
+    display: flex; align-items: center; justify-content: center;
+  }
 </style>
 </head>
 <body>
@@ -1036,6 +1220,13 @@ function App() {
   const [moreTab, setMoreTab] = useState("note");
   const [query, setQuery] = useState("");
   const [showAdd, setShowAdd] = useState(false);
+  const [theme, setTheme] = useState(document.documentElement.dataset.theme || "dark");
+  const toggleTheme = () => {
+    const next = theme === "dark" ? "light" : "dark";
+    document.documentElement.dataset.theme = next;
+    try { localStorage.setItem("jarvis_theme", next); } catch (e) {}
+    setTheme(next);
+  };
 
   if (!unlocked) return <PasswordGate onUnlock={() => setUnlocked(true)} />;
 
@@ -1050,6 +1241,7 @@ function App() {
   return (
     <div className="app-container">
       <div className="header">
+        <button className="theme-toggle" onClick={toggleTheme} aria-label="切換深淺色">{theme === "dark" ? "☀️" : "🌙"}</button>
         <div className="header-title">家庭小管家</div>
         <div className="header-sub">JARVIS · HOUSEHOLD LEDGER</div>
       </div>
