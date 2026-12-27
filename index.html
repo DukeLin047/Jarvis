@@ -12,7 +12,7 @@
 <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
 <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
 <script>
-  (function(){ try { document.documentElement.dataset.theme = localStorage.getItem("jarvis_theme") || "dark"; } catch(e){ document.documentElement.dataset.theme = "dark"; } })();
+  (function(){ try { document.documentElement.dataset.theme = localStorage.getItem("jarvis_theme2") || "light"; } catch(e){ document.documentElement.dataset.theme = "light"; } })();
 </script>
 <style>
   :root {
@@ -455,6 +455,212 @@
     -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
     display: flex; align-items: center; justify-content: center;
   }
+
+  /* ===== Reference style (2026-12-28): white / bold outline / yellow ring ===== */
+  :root {
+    --paper: #ffffff; --ink2: #111111; --yellow: #ffc93c; --yellow-soft: #fff3d6;
+    --red: #ff6b6b; --blue: #35a8d8; --line: #111111;
+  }
+  html[data-theme="light"] {
+    --navy: #ffffff; --navy-deep: #ffffff; --parchment: #111111;
+    --gold: #111111; --clay: #111111; --sage: #1d9e6c; --dusty-blue: #35a8d8;
+    --glass: #ffffff; --glass-border: #111111;
+    --muted: rgba(17,17,17,0.62); --faint: rgba(17,17,17,0.45);
+    --grad: var(--yellow); --on-grad: #111111; --glow: none;
+  }
+  html[data-theme="light"] body { background: #ffffff; color: #111; font-weight: 600; }
+  html[data-theme="light"] .app-container { background: #ffffff; }
+  html[data-theme="light"] .gate { background: #ffffff; }
+  html[data-theme="light"] .gate-card, html[data-theme="light"] .summary-card,
+  html[data-theme="light"] .item-card, html[data-theme="light"] .calendar-card,
+  html[data-theme="light"] .help-cmd, html[data-theme="light"] .dash-card {
+    background: #fff; border: 2px solid #111; border-radius: 14px; box-shadow: none;
+    -webkit-backdrop-filter: none; backdrop-filter: none;
+  }
+  html[data-theme="light"] .gate-title, html[data-theme="light"] .header-title {
+    background: none; -webkit-text-fill-color: #111; color: #111; font-weight: 900; letter-spacing: 1px;
+  }
+  html[data-theme="light"] .header { border-bottom: none; padding-bottom: 4px; }
+  html[data-theme="light"] .header-sub { color: rgba(17,17,17,0.45); }
+  html[data-theme="light"] .section-title, html[data-theme="light"] .help-section-title,
+  html[data-theme="light"] .sheet-title { color: #111; font-weight: 900; }
+  html[data-theme="light"] .gate input, html[data-theme="light"] .search-input,
+  html[data-theme="light"] .add-row input, html[data-theme="light"] .edit-form input,
+  html[data-theme="light"] .edit-form select, html[data-theme="light"] .month-select {
+    background: #fff; border: 2px solid #111; color: #111; border-radius: 12px; font-weight: 700;
+  }
+  html[data-theme="light"] .search-wrap { background: #fff; -webkit-backdrop-filter: none; backdrop-filter: none; }
+  html[data-theme="light"] .gate button, html[data-theme="light"] .add-btn,
+  html[data-theme="light"] .btn-save {
+    background: var(--yellow); color: #111; border: 2px solid #111; border-radius: 12px;
+    box-shadow: none; font-weight: 900;
+  }
+  html[data-theme="light"] .btn-cancel { background: #fff; color: #111; border: 2px solid #111; font-weight: 800; }
+  html[data-theme="light"] .chip {
+    background: #fff; border: 2px solid #111; color: #111; font-weight: 800;
+  }
+  html[data-theme="light"] .chip.active { background: var(--yellow); color: #111; }
+  html[data-theme="light"] .cat-tag { background: var(--yellow-soft); color: #111; border: 1.5px solid #111; font-weight: 800; }
+  html[data-theme="light"] .tag-tag { background: #e8f6fc; color: #111; border: 1.5px solid #111; font-weight: 800; }
+  html[data-theme="light"] .due-tag { background: #ffe3e3; color: #111; border: 1.5px solid #111; font-weight: 800; }
+  html[data-theme="light"] .bar-track { background: #f1f1f1; border: 1.5px solid #111; height: 12px; }
+  html[data-theme="light"] .bar-fill { background: var(--yellow) !important; box-shadow: none; filter: none; }
+  html[data-theme="light"] .calendar-day { background: #fff; border: 1.5px solid #ddd; color: #111; font-weight: 700; }
+  html[data-theme="light"] .calendar-day.has-data { background: var(--yellow-soft); color: #111; border-color: #111; }
+  html[data-theme="light"] .calendar-day.selected { background: #111; color: #fff; }
+  html[data-theme="light"] .calendar-dot { background: #111; }
+  html[data-theme="light"] .calendar-day.selected .calendar-dot { background: var(--yellow); }
+  html[data-theme="light"] .bottom-nav {
+    background: #fff; border-top: 2px solid #111;
+    -webkit-backdrop-filter: none; backdrop-filter: none;
+  }
+  html[data-theme="light"] .nav-item { color: rgba(17,17,17,0.5); font-weight: 700; }
+  html[data-theme="light"] .nav-item.active { color: #111; font-weight: 900; }
+  html[data-theme="light"] .nav-item.active::after { background: var(--yellow); box-shadow: none; border: 1px solid #111; height: 5px; }
+  html[data-theme="light"] .sheet { background: #fff; border-top: 2px solid #111; box-shadow: 0 -8px 30px rgba(0,0,0,0.15); }
+  html[data-theme="light"] .theme-toggle {
+    background: #fff; border: 2px solid #111; color: #111;
+    -webkit-backdrop-filter: none; backdrop-filter: none;
+  }
+  html[data-theme="light"] .todo-check { border: 2px solid #111; background: #fff; }
+  html[data-theme="light"] .todo-check.checked { background: var(--yellow); }
+  html[data-theme="light"] .todo-check.checked::after { color: #111; }
+  html[data-theme="light"] .dash-value, html[data-theme="light"] .summary-total { color: #111; font-weight: 900; }
+  html[data-theme="light"] .item-amt { color: #111; font-weight: 900; }
+  html[data-theme="light"] .item-name { font-weight: 800; }
+  html[data-theme="light"] .gate-error { color: #d33; font-weight: 800; }
+
+  /* red round FAB (both themes) */
+  .fab {
+    left: 50%; right: auto; transform: translateX(-50%);
+    width: 66px; height: 66px; font-size: 34px;
+    background: var(--red); color: #fff; border: 2px solid #111;
+    box-shadow: 0 4px 0 #111;
+  }
+  .fab:active { transform: translateX(-50%) scale(0.95); }
+
+  /* month title + yellow ring */
+  .month-title { text-align: center; font-size: 26px; font-weight: 900; margin: 6px 0 14px; letter-spacing: 1px; }
+  .ring-wrap { display: flex; justify-content: center; margin-bottom: 18px; }
+  .ring {
+    width: min(68vw, 300px); aspect-ratio: 1; border-radius: 50%;
+    border: 2.5px solid var(--line); position: relative;
+    display: flex; align-items: center; justify-content: center;
+  }
+  html[data-theme="dark"] .ring { --line: rgba(0,229,255,0.5); }
+  .ring-center {
+    width: 58%; aspect-ratio: 1; border-radius: 50%; background: var(--paper);
+    border: 2.5px solid var(--line);
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+    text-align: center; padding: 8px;
+  }
+  html[data-theme="dark"] .ring-center { background: #0b1220; color: #eef6ff; }
+  .ring-label { font-size: 16px; font-weight: 900; display: flex; align-items: center; gap: 6px; }
+  .ring-amt { font-size: clamp(22px, 7vw, 32px); font-weight: 900; font-variant-numeric: tabular-nums; letter-spacing: -0.5px; }
+  .ring-sub { font-size: 12px; font-weight: 700; opacity: 0.6; }
+  .eye-btn { background: none; border: none; font-size: 17px; cursor: pointer; padding: 6px; min-width: 40px; min-height: 40px; }
+
+  /* date-grouped cards */
+  .day-card {
+    background: var(--glass); border: 2px solid var(--glass-border); border-radius: 14px;
+    padding: 14px 16px 8px; margin-bottom: 14px;
+  }
+  html[data-theme="dark"] .day-card { border-width: 1px; }
+  .day-head {
+    display: flex; justify-content: space-between; align-items: baseline;
+    border-bottom: 2px solid var(--glass-border); padding-bottom: 10px; margin-bottom: 4px;
+  }
+  .day-date { font-size: 17px; font-weight: 900; }
+  .day-total { font-size: 17px; font-weight: 900; color: #f5a623; font-variant-numeric: tabular-nums; }
+  .tx-row {
+    display: flex; align-items: center; gap: 12px; padding: 11px 0;
+    border-bottom: 1px solid rgba(127,127,127,0.22);
+  }
+  .tx-row:last-child { border-bottom: none; }
+  .tx-icon {
+    width: 44px; height: 44px; border-radius: 50%; flex-shrink: 0;
+    display: flex; align-items: center; justify-content: center; font-size: 21px;
+    border: 2px solid var(--line);
+  }
+  html[data-theme="dark"] .tx-icon { border-color: rgba(255,255,255,0.25); }
+  .tx-main { flex: 1; min-width: 0; }
+  .tx-name { font-size: 16px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tx-meta { font-size: 12px; opacity: 0.55; font-weight: 700; margin-top: 2px; }
+  .tx-amt { font-size: 17px; font-weight: 900; font-variant-numeric: tabular-nums; flex-shrink: 0; }
+  .tx-amt.income { color: #1d9e6c; }
+
+  /* quick add: segment / category grid / calculator */
+  .sheet { max-height: 92vh; overflow-y: auto; }
+  .seg {
+    display: flex; border: 2px solid var(--line); border-radius: 12px; overflow: hidden;
+    max-width: 280px; margin: 0 auto 14px;
+  }
+  html[data-theme="dark"] .seg { border-color: rgba(0,229,255,0.4); }
+  .seg button {
+    flex: 1; padding: 11px 0; font-size: 17px; font-weight: 900; cursor: pointer;
+    background: transparent; border: none; color: inherit; font-family: inherit; min-height: 48px;
+  }
+  .seg button.active { background: var(--yellow); color: #111; }
+  .cat-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px 4px; margin-bottom: 12px; }
+  .cat-cell {
+    display: flex; flex-direction: column; align-items: center; gap: 5px;
+    padding: 10px 2px 8px; border-radius: 12px; cursor: pointer;
+    border: 2px solid transparent; background: none; color: inherit; font-family: inherit;
+    font-size: 13px; font-weight: 800; min-height: 76px;
+  }
+  .cat-cell .cat-emoji { font-size: 27px; line-height: 1.15; }
+  .cat-cell.active { background: var(--yellow-soft); border-color: var(--line); }
+  html[data-theme="dark"] .cat-cell.active { background: rgba(255,201,60,0.16); border-color: rgba(255,201,60,0.6); }
+  .amt-row {
+    display: flex; align-items: center; gap: 10px; padding: 10px 2px;
+    border-top: 2px solid var(--glass-border);
+  }
+  .amt-cur { background: rgba(127,127,127,0.16); border-radius: 6px; padding: 3px 8px; font-weight: 900; font-size: 13px; }
+  .amt-expr { font-size: 26px; font-weight: 900; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .amt-eq {
+    border: 2px solid var(--line); background: var(--blue); color: #fff; border-radius: 50%;
+    width: 40px; height: 40px; font-size: 18px; font-weight: 900; cursor: pointer; flex-shrink: 0;
+  }
+  .amt-note {
+    flex: 1; min-width: 0; border: none; border-left: 2px solid rgba(127,127,127,0.3);
+    padding: 8px 10px; font-size: 16px; font-weight: 800; background: transparent;
+    color: inherit; font-family: inherit; min-height: 48px;
+  }
+  .amt-note:focus { outline: none; }
+  .pill-row { display: flex; gap: 8px; overflow-x: auto; padding: 4px 2px 12px; scrollbar-width: none; }
+  .pill-row::-webkit-scrollbar { display: none; }
+  .tag-pill {
+    flex-shrink: 0; padding: 8px 16px; border-radius: 999px; font-size: 14px; font-weight: 800;
+    background: rgba(127,127,127,0.14); border: 2px solid transparent; color: inherit;
+    cursor: pointer; font-family: inherit; min-height: 42px;
+  }
+  .tag-pill.active { background: var(--yellow); color: #111; border-color: var(--line); }
+  .calc {
+    background: var(--yellow); border-radius: 18px 18px 0 0; margin: 0 -16px -20px;
+    padding: 14px 14px calc(18px + env(safe-area-inset-bottom));
+  }
+  .calc-date {
+    display: flex; align-items: center; justify-content: space-between;
+    background: #fff; border: 2px solid #111; border-radius: 999px;
+    padding: 6px 10px; margin-bottom: 14px; color: #111;
+  }
+  .calc-date button {
+    background: none; border: none; font-size: 18px; font-weight: 900; cursor: pointer;
+    min-width: 48px; min-height: 40px; color: #111;
+  }
+  .calc-date-label { font-size: 17px; font-weight: 900; }
+  .calc-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; }
+  .key {
+    aspect-ratio: 1; border-radius: 50%; border: 2px solid #111; background: #fff; color: #111;
+    font-size: clamp(19px, 5.6vw, 26px); font-weight: 900; cursor: pointer; font-family: inherit;
+    display: flex; align-items: center; justify-content: center; padding: 0;
+  }
+  .key:active { transform: scale(0.94); }
+  .key.op { background: var(--blue); color: #fff; }
+  .key.ok {
+    background: var(--red); color: #fff; border-radius: 999px;
+    grid-row: span 2; aspect-ratio: auto; font-size: 24px; text-decoration: underline;
+  }
 </style>
 </head>
 <body>
@@ -493,6 +699,39 @@ function mostCommonGroupId(...lists) {
   return top ? top[0] : "web";
 }
 const CAT_COLORS = { "餐飲": "#b5651d", "交通": "#a67c3d", "生活用品": "#c9a96a", "醫療": "#8a6d3b", "娛樂": "#d99a5b", "其他": "#7d6a4f" };
+const CAT_ICONS = { "餐飲": "🍽️", "交通": "🚌", "生活用品": "🧺", "醫療": "🏥", "娛樂": "🎮", "其他": "🧩" };
+const CAT_BG = { "餐飲": "#ffd9e2", "交通": "#d6ecfa", "生活用品": "#fff0c2", "醫療": "#d9f2e2", "娛樂": "#e6dcfa", "其他": "#e8e8e8" };
+const INCOME_CATS = [["薪水","💵"],["獎金","🎁"],["兼職","🧑‍💻"],["其他收入","🪙"]];
+
+// 安全計算機：只允許數字與 + - * / . ( )，回傳四捨五入整數或 null
+function calcEval(expr) {
+  const clean = String(expr || "").replace(/×/g, "*").replace(/÷/g, "/").replace(/−/g, "-").trim();
+  if (!clean || !/^[0-9+\-*/.() ]+$/.test(clean)) return null;
+  try {
+    const v = Function('"use strict"; return (' + clean + ")")();
+    if (typeof v !== "number" || !isFinite(v)) return null;
+    return Math.round(v);
+  } catch (e) { return null; }
+}
+// 圓環支出佔比 0~1（無收入時支出>0 視為滿圈）
+function ringPct(spent, income) {
+  if (income > 0) return Math.min(1, Math.max(0, spent / income));
+  return spent > 0 ? 1 : 0;
+}
+// 依台北日期分組（新到舊），list 項目需有 timestamp 與 signedAmt
+function groupByDay(list) {
+  const map = new Map();
+  list.forEach((d) => {
+    if (!d.timestamp || !d.timestamp.toDate) return;
+    const t = new Date(d.timestamp.toDate().toLocaleString("en-US", { timeZone: "Asia/Taipei" }));
+    const key = `${t.getFullYear()}/${String(t.getMonth()+1).padStart(2,"0")}/${String(t.getDate()).padStart(2,"0")}`;
+    if (!map.has(key)) map.set(key, { key, date: t, total: 0, rows: [] });
+    const g = map.get(key);
+    g.rows.push(d); g.total += d.signedAmt || 0;
+  });
+  return [...map.values()].sort((a, b) => b.key.localeCompare(a.key));
+}
+
 
 function formatDate(timestamp) {
   if (!timestamp || !timestamp.toDate) return "";
@@ -953,6 +1192,7 @@ function Dashboard({ go }) {
   const notes = useCollection("notes");
   const shopping = useCollection("shopping");
   const settings = useCollection("settings");
+  const [hideAmt, setHideAmt] = useState(false);
   if (!expenses || !todos) return <div className="loading">載入中...</div>;
 
   const ym = currentYearMonth();
@@ -978,14 +1218,32 @@ function Dashboard({ go }) {
   const pendingShop = (shopping || []).filter((d) => !d.done);
   const recentNotes = (notes || []).slice(0, 3);
 
+  const pct = ringPct(spent, income);
+  const ringBg = `conic-gradient(from -90deg, #ff6b6b 0deg ${pct * 360}deg, #ffc93c ${pct * 360}deg 360deg)`;
+  const txList = [
+    ...expenses.map((d) => ({ ...d, kind: "expense", signedAmt: -d.amount })),
+    ...(incomes || []).map((d) => ({ ...d, kind: "income", signedAmt: d.amount })),
+  ].sort((a, b) => (b.timestamp?.toMillis?.() || 0) - (a.timestamp?.toMillis?.() || 0));
+  const dayGroups = groupByDay(txList).slice(0, 5);
+  const WD = ["日", "一", "二", "三", "四", "五", "六"];
+
   return (
     <div>
-      <div className="dash-grid">
-        <div className="dash-card" onClick={() => go("finance")}>
-          <div className="dash-label">💰 本月結餘</div>
-          <div className="dash-value" style={{color: balance >= 0 ? "#7cae6b" : "#c0564a"}}>${balance.toLocaleString()}</div>
-          <div className="dash-sub">收入 ${income.toLocaleString()} · 支出 ${spent.toLocaleString()}</div>
+      <div className="month-title">{today.getFullYear()}年 {today.getMonth() + 1}月</div>
+      <div className="ring-wrap">
+        <div className="ring" style={{ background: ringBg }} onClick={() => go("finance")}>
+          <div className="ring-center">
+            <div className="ring-label">月結餘
+              <button className="eye-btn" aria-label="隱藏金額"
+                onClick={(e) => { e.stopPropagation(); setHideAmt(!hideAmt); }}>{hideAmt ? "🙈" : "👁️"}</button>
+            </div>
+            <div className="ring-amt">{hideAmt ? "$****" : `$${balance.toLocaleString()}`}</div>
+            <div className="ring-sub">收入 ${income.toLocaleString()} · 支出 ${spent.toLocaleString()}</div>
+          </div>
         </div>
+      </div>
+
+      <div className="dash-grid">
         <div className="dash-card" onClick={() => go("finance")}>
           <div className="dash-label">📊 預算剩餘</div>
           <div className="dash-value">{budgetCats.length ? `$${budgetLeft.toLocaleString()}` : "未設定"}</div>
@@ -1001,7 +1259,37 @@ function Dashboard({ go }) {
           <div className="dash-value">{pendingShop.length} 項</div>
           <div className="dash-sub">{pendingShop.slice(0,2).map((d)=>d.item).join("、") || "都買齊了 🎉"}</div>
         </div>
+        <div className="dash-card" onClick={() => go("finance")}>
+          <div className="dash-label">💰 本月支出</div>
+          <div className="dash-value">${spent.toLocaleString()}</div>
+          <div className="dash-sub">共 {monthExp.length} 筆</div>
+        </div>
       </div>
+
+      <div className="section-title">🧾 最近記帳</div>
+      {dayGroups.length === 0 && <div className="empty-state">還沒有記帳，點下方紅色＋記第一筆</div>}
+      {dayGroups.map((g) => (
+        <div className="day-card" key={g.key}>
+          <div className="day-head">
+            <div className="day-date">{g.key} 星期{WD[g.date.getDay()]}</div>
+            <div className="day-total">${g.total.toLocaleString()}</div>
+          </div>
+          {g.rows.map((d) => (
+            <div className="tx-row" key={d.kind + d.id} onClick={() => go("finance")}>
+              <div className="tx-icon" style={{ background: d.kind === "income" ? "#d9f2e2" : (CAT_BG[d.category] || "#e8e8e8") }}>
+                {d.kind === "income" ? "💵" : (CAT_ICONS[d.category] || "🧩")}
+              </div>
+              <div className="tx-main">
+                <div className="tx-name">{d.item}</div>
+                <div className="tx-meta">{d.kind === "income" ? "收入" : d.category} · 🏷️ {tagOf(d)} · {creatorOf(d)}</div>
+              </div>
+              <div className={`tx-amt ${d.kind === "income" ? "income" : ""}`}>
+                ${d.signedAmt.toLocaleString()}
+              </div>
+            </div>
+          ))}
+        </div>
+      ))}
 
       <div className="section-title">📌 待辦（{undone.length}）</div>
       {undone.length === 0 && <div className="empty-state">今天沒有待辦，輕鬆一下 🎉</div>}
@@ -1144,30 +1432,66 @@ function QuickAdd({ onClose }) {
   const expenses = useCollection("expenses");
   const todos = useCollection("todos");
   const shopping = useCollection("shopping");
-  const [type, setType] = useState("expense");
+  const [type, setType] = useState("expense"); // expense | income | todo | shopping | note
   const [item, setItem] = useState("");
-  const [amount, setAmount] = useState("");
+  const [expr, setExpr] = useState("");
   const [category, setCategory] = useState("餐飲");
+  const [incomeCat, setIncomeCat] = useState("薪水");
   const [tag, setTag] = useState("家用");
+  const [dayOffset, setDayOffset] = useState(0);
   const [saving, setSaving] = useState(false);
 
+  const isMoney = type === "expense" || type === "income";
+  const saveDate = (() => { const d = taipeiToday(); d.setDate(d.getDate() + dayOffset); return d; })();
+  const saveYM = `${saveDate.getFullYear()}-${String(saveDate.getMonth() + 1).padStart(2, "0")}`;
+  const WD = ["日", "一", "二", "三", "四", "五", "六"];
+  const dateLabel = `${saveDate.getFullYear()}/${String(saveDate.getMonth()+1).padStart(2,"0")}/${String(saveDate.getDate()).padStart(2,"0")} 星期${WD[saveDate.getDay()]}`;
+
+  const frequentItems = useMemo(() => {
+    const count = {};
+    (expenses || []).forEach((e) => { if (e.item) count[e.item] = (count[e.item] || 0) + 1; });
+    return Object.entries(count).sort((a, b) => b[1] - a[1]).slice(0, 6).map(([k]) => k);
+  }, [expenses]);
+
+  const press = (k) => {
+    if (k === "AC") { setExpr(""); return; }
+    if (k === "⌫") { setExpr(expr.slice(0, -1)); return; }
+    if (k === "=") { const v = calcEval(expr); if (v !== null) setExpr(String(v)); return; }
+    if (/^[0-9.]$/.test(k)) { if (expr.replace(/[^0-9]/g, "").length < 12) setExpr(expr + k); return; }
+    // 運算子：先算出目前結果再接（連續計算）
+    const v = calcEval(expr);
+    setExpr((v !== null && expr ? String(v) : expr) + k);
+  };
+
   const save = async () => {
-    const name = item.trim();
-    if (!name || saving) return;
-    const amt = Math.round(parseFloat(amount) || 0);
-    if (type === "expense" && amt <= 0) { window.alert("請輸入正確金額"); return; }
-    setSaving(true);
+    if (saving) return;
     const groupId = mostCommonGroupId(expenses || [], todos || [], shopping || []);
-    const base = { groupId, sender: "網頁", createdById: "web", createdByName: "網頁", timestamp: firebase.firestore.FieldValue.serverTimestamp() };
+    const ts = dayOffset === 0
+      ? firebase.firestore.FieldValue.serverTimestamp()
+      : firebase.firestore.Timestamp.fromDate(saveDate);
+    const base = { groupId, sender: "網頁", createdById: "web", createdByName: "網頁", timestamp: ts };
     try {
-      if (type === "expense") {
-        await db.collection("expenses").add({ ...base, category, item: name, amount: amt, tag, yearMonth: currentYearMonth() });
-      } else if (type === "todo") {
-        await db.collection("todos").add({ ...base, content: name, done: false, dueMonth: null, dueDay: null, remindedDate: null });
-      } else if (type === "shopping") {
-        await db.collection("shopping").add({ ...base, item: name, done: false, buyCount: 0 });
+      if (isMoney) {
+        const amt = calcEval(expr);
+        if (!amt || amt <= 0) { window.alert("請輸入金額"); return; }
+        const name = item.trim() || (type === "income" ? incomeCat : category);
+        setSaving(true);
+        if (type === "expense") {
+          await db.collection("expenses").add({ ...base, category, item: name, amount: amt, tag, yearMonth: saveYM });
+        } else {
+          await db.collection("incomes").add({ ...base, item: name, amount: amt, tag, yearMonth: saveYM });
+        }
       } else {
-        await db.collection("notes").add({ ...base, content: name });
+        const name = item.trim();
+        if (!name) return;
+        setSaving(true);
+        if (type === "todo") {
+          await db.collection("todos").add({ ...base, content: name, done: false, dueMonth: null, dueDay: null, remindedDate: null });
+        } else if (type === "shopping") {
+          await db.collection("shopping").add({ ...base, item: name, done: false, buyCount: 0 });
+        } else {
+          await db.collection("notes").add({ ...base, content: name });
+        }
       }
       onClose();
     } catch (e) {
@@ -1176,39 +1500,84 @@ function QuickAdd({ onClose }) {
     }
   };
 
+  const KEYS = ["7","8","9","÷","AC","4","5","6","×","⌫","1","2","3","−","OK","00","0",".","＋"];
+  const preview = calcEval(expr);
+
   return (
     <div className="sheet-mask" onClick={onClose}>
       <div className="sheet" onClick={(e) => e.stopPropagation()}>
-        <div className="sheet-title">＋ 快速新增</div>
-        <div className="chip-row">
-          {[["expense","💰 記帳"],["todo","📌 待辦"],["shopping","🛒 採買"],["note","📝 備忘"]].map(([k,label]) => (
+        <div className="seg">
+          <button className={type === "expense" ? "active" : ""} onClick={() => setType("expense")}>支出</button>
+          <button className={type === "income" ? "active" : ""} onClick={() => setType("income")}>收入</button>
+        </div>
+        <div className="chip-row" style={{ justifyContent: "center" }}>
+          {[["todo","📌 待辦"],["shopping","🛒 採買"],["note","📝 備忘"]].map(([k,label]) => (
             <button key={k} className={`chip ${type===k?"active":""}`} onClick={() => setType(k)}>{label}</button>
           ))}
         </div>
-        <div className="edit-form">
-          <input value={item} onChange={(e) => setItem(e.target.value)}
-            placeholder={type === "expense" ? "項目，例如：午餐" : "內容"} autoFocus />
-          {type === "expense" && (
-            <React.Fragment>
-              <div className="edit-form-row">
-                <select value={category} onChange={(e) => setCategory(e.target.value)}>
-                  {CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
-                </select>
-                <input type="number" inputMode="numeric" value={amount}
-                  onChange={(e) => setAmount(e.target.value)} placeholder="金額" />
+
+        {isMoney ? (
+          <React.Fragment>
+            <div className="cat-grid">
+              {type === "expense"
+                ? CATEGORIES.map((c) => (
+                    <button key={c} className={`cat-cell ${category===c?"active":""}`} onClick={() => setCategory(c)}>
+                      <span className="cat-emoji">{CAT_ICONS[c]}</span>{c}
+                    </button>
+                  ))
+                : INCOME_CATS.map(([c, icon]) => (
+                    <button key={c} className={`cat-cell ${incomeCat===c?"active":""}`} onClick={() => setIncomeCat(c)}>
+                      <span className="cat-emoji">{icon}</span>{c}
+                    </button>
+                  ))}
+            </div>
+            <div className="amt-row">
+              <span style={{ fontSize: 24 }}>{type === "expense" ? CAT_ICONS[category] : "💵"}</span>
+              <span className="amt-cur">TWD</span>
+              <span className="amt-expr">${expr || "0"}</span>
+              <button className="amt-eq" onClick={() => press("=")} aria-label="計算">=</button>
+              <input className="amt-note" value={item} onChange={(e) => setItem(e.target.value)}
+                placeholder={type === "expense" ? "備註，例如：午餐" : "備註，例如：薪水"} />
+            </div>
+            {preview !== null && /[+−×÷]/.test(expr) && (
+              <div style={{ fontWeight: 800, opacity: 0.6, padding: "2px 2px 6px" }}>= ${preview.toLocaleString()}</div>
+            )}
+            <div className="pill-row">
+              {TAGS.map((t) => (
+                <button key={t} className={`tag-pill ${tag===t?"active":""}`} onClick={() => setTag(t)}>🏷️ {t}</button>
+              ))}
+              {frequentItems.map((f) => (
+                <button key={f} className="tag-pill" onClick={() => setItem(f)}>{f}</button>
+              ))}
+            </div>
+            <div className="calc">
+              <div className="calc-date">
+                <button onClick={() => setDayOffset(dayOffset - 1)} aria-label="前一天">◀</button>
+                <div className="calc-date-label">📅 {dateLabel}</div>
+                <button onClick={() => setDayOffset(Math.min(0, dayOffset + 1))} aria-label="後一天">▶</button>
               </div>
-              <div className="chip-row" style={{marginBottom:0}}>
-                {TAGS.map((t) => (
-                  <button key={t} className={`chip ${tag===t?"active":""}`} onClick={() => setTag(t)}>🏷️ {t}</button>
+              <div className="calc-grid">
+                {KEYS.map((k) => (
+                  <button key={k}
+                    className={`key ${["÷","×","−","＋","AC","⌫"].includes(k) ? "op" : ""} ${k === "OK" ? "ok" : ""}`}
+                    onClick={() => k === "OK" ? save() : press(k)}
+                    disabled={k === "OK" && saving}>
+                    {k === "OK" && saving ? "…" : k}
+                  </button>
                 ))}
               </div>
-            </React.Fragment>
-          )}
-          <div className="edit-btns">
-            <button className="btn-save" onClick={save} disabled={saving}>{saving ? "儲存中..." : "儲存"}</button>
-            <button className="btn-cancel" onClick={onClose}>取消</button>
+            </div>
+          </React.Fragment>
+        ) : (
+          <div className="edit-form">
+            <input value={item} onChange={(e) => setItem(e.target.value)}
+              placeholder={type === "todo" ? "待辦內容" : type === "shopping" ? "要買什麼" : "備忘內容"} autoFocus />
+            <div className="edit-btns">
+              <button className="btn-save" onClick={save} disabled={saving}>{saving ? "儲存中..." : "儲存"}</button>
+              <button className="btn-cancel" onClick={onClose}>取消</button>
+            </div>
           </div>
-        </div>
+        )}
       </div>
     </div>
   );
@@ -1220,11 +1589,11 @@ function App() {
   const [moreTab, setMoreTab] = useState("note");
   const [query, setQuery] = useState("");
   const [showAdd, setShowAdd] = useState(false);
-  const [theme, setTheme] = useState(document.documentElement.dataset.theme || "dark");
+  const [theme, setTheme] = useState(document.documentElement.dataset.theme || "light");
   const toggleTheme = () => {
     const next = theme === "dark" ? "light" : "dark";
     document.documentElement.dataset.theme = next;
-    try { localStorage.setItem("jarvis_theme", next); } catch (e) {}
+    try { localStorage.setItem("jarvis_theme2", next); } catch (e) {}
     setTheme(next);
   };
 
