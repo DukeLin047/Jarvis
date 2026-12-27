@@ -2,6 +2,7 @@ const { onRequest } = require("firebase-functions/v2/https");
 const { onSchedule } = require("firebase-functions/v2/scheduler");
 const admin = require("firebase-admin");
 const crypto = require("crypto");
+const { createGeminiClient, friendlyGeminiError } = require("./gemini");
 
 admin.initializeApp();
 const db = admin.firestore();
@@ -152,32 +153,16 @@ async function geminiParseMedia(mimeType, base64, messageType) {
 可用類別：${CATEGORIES.join("、")}。
 格式：{"intent":"expense|income|todo|note|shopping|chat","category":"類別或空字串","item":"項目名稱","amount":金額數字或0,"content":"待辦或備忘內容","tag":"家用|工作|個人","transcript":"語音逐字稿，或照片文字重點","reply":"intent 為 chat 時的簡短回覆"}
 規則：語音先轉成文字再判斷；收據/發票照片抓總金額與店家或品項，是 expense；東西快沒了、要買但還沒買是 shopping（item 填物品名）；已花錢是 expense；收到錢是 income；要做的事是 todo（content 保留日期文字）；記住資訊是 note；金額看不清楚或沒有就填 0，絕對不要編造；無法歸類是 chat。tag 分帳：提到工作/公司/客戶是工作，個人花費是個人，沒提到是家用。`;
-  const res = await fetch(
-    "https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent",
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "x-goog-api-key": key },
-      body: JSON.stringify({
-        contents: [{
-          parts: [
-            { text: prompt },
-            { inline_data: { mime_type: mimeType, data: base64 } },
-          ],
-        }],
-        generationConfig: { responseMimeType: "application/json", temperature: 0 },
-      }),
-    }
-  );
-  if (!res.ok) { const t = await res.text(); console.error("Gemini media error", res.status, t); return { error: "http_" + res.status }; }
-  const data = await res.json();
-  const raw = data?.candidates?.[0]?.content?.parts?.[0]?.text;
-  if (!raw) return { error: "empty" };
-  try { return JSON.parse(raw); } catch (e) { return { error: "bad_json" }; }
+  const client = createGeminiClient({ apiKey: key });
+  return client.generateJson([
+    { text: prompt },
+    { inline_data: { mime_type: mimeType, data: base64 } },
+  ]);
 }
 
 const phase2 = require("./phase2")({
   db, admin, replyQuick, replyMessage, taipeiNow, formatDate, yearMonthOf,
-  categories: CATEGORIES, tags: TAGS, geminiParseMedia, downloadLineContent,
+  categories: CATEGORIES, tags: TAGS, geminiParseMedia, downloadLineContent, friendlyGeminiError,
 });
 
 async function phase1Route(text, event, replyToken) {
@@ -1078,27 +1063,13 @@ async function aiParseIntent(text) {
 格式：{"intent":"expense|income|todo|note|shopping|query_expense|query_todo|search|chat","category":"類別或空字串","item":"項目名稱","amount":金額數字或0,"content":"待辦或備忘內容","tag":"家用|工作|個人","keywords":["搜尋關鍵字"],"reply":"intent 為 chat 時的簡短回覆"}
 規則：東西快沒了、要買但還沒買、提醒採買是 shopping（item 填物品名）；已經花錢買了、花錢、付費是 expense；領薪水、收到錢是 income；要做的事是 todo；記住資訊是 note；問本月花了多少是 query_expense；問目前待辦清單是 query_todo；問過去某筆紀錄或某件事的日期（例如「上次尿布買多少」「佑佑下次回診哪天」「上次聚餐花多少」）是 search，keywords 抽出核心名詞（例如 ["尿布"]、["回診"]）；其他閒聊是 chat。tag 分帳：提到工作/公司/客戶是工作，個人是個人，沒提到或 #家用 是家用，#工作/#個人 直接採用。
 訊息：${text}`;
-  const res = await fetch(
-    "https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent",
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "x-goog-api-key": key },
-      body: JSON.stringify({
-        contents: [{ parts: [{ text: prompt }] }],
-        generationConfig: { responseMimeType: "application/json", temperature: 0 },
-      }),
-    }
-  );
-  if (!res.ok) { const t = await res.text(); console.error("Gemini API error", res.status, t); return { error: "http_" + res.status }; }
-  const data = await res.json();
-  const raw = data?.candidates?.[0]?.content?.parts?.[0]?.text;
-  if (!raw) return { error: "empty" };
-  try { return JSON.parse(raw); } catch (e) { return { error: "bad_json" }; }
+  const client = createGeminiClient({ apiKey: key });
+  return client.generateJson([{ text: prompt }]);
 }
 
 async function handleAiNaturalLanguage(text, groupId, senderName, replyToken) {
   const parsed = await aiParseIntent(text);
-  if (!parsed || parsed.error) { await replyMessage(replyToken, "AI 解析失敗（" + (parsed?.error || "unknown") + "），請稍後再試，或用「說明」看固定指令 🙏"); return false; }
+  if (!parsed || parsed.error) { await replyMessage(replyToken, friendlyGeminiError(parsed?.error) + "\n也可以用「說明」看固定指令 🙏"); return false; }
   const amount = Math.round(Number(parsed.amount) || 0);
   switch (parsed.intent) {
     case "expense":

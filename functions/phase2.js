@@ -11,6 +11,8 @@ module.exports = function createPhase2(deps) {
     db, admin, replyQuick, replyMessage, taipeiNow, formatDate,
     yearMonthOf, categories, tags, geminiParseMedia, downloadLineContent,
   } = deps;
+  const friendlyGeminiError = deps.friendlyGeminiError || ((error) =>
+    `現在辨識服務忙碌，我已經自動重試過了，還是沒成功 🥺（${error || "unknown"}）\n請稍後再傳一次，或直接打字，例如「午餐 150」「明天買尿布」。`);
   const FV = () => admin.firestore.FieldValue;
   const PENDING_MS = 30 * 60 * 1000;
   const MAX_BYTES = 15 * 1024 * 1024;
@@ -68,10 +70,7 @@ module.exports = function createPhase2(deps) {
       console.error("geminiParseMedia error", e);
     }
     if (!parsed || parsed.error) {
-      await replyMessage(
-        replyToken,
-        `哎呀，我剛剛沒聽懂這${messageType === "audio" ? "段語音" : "張照片"}（${parsed?.error || "unknown"}）🥺\n可以再傳一次，或直接打字，例如「午餐 150」「明天買尿布」。`
-      );
+      await replyMessage(replyToken, friendlyGeminiError(parsed?.error));
       return true;
     }
 
