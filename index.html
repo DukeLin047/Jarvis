@@ -1398,6 +1398,7 @@ function ShoppingTab() {
 
 function PriceWatchTab() {
   const items = useCollection("priceWatch");
+  const alerts = useCollection("priceAlerts");
   const blank = { name: "", targetPrice: "", brand: "", spec: "", qty: 1, platforms: [...PLATFORMS], note: "", enabled: true };
   const [form, setForm] = useState(blank);
   const [editingId, setEditingId] = useState(null);
@@ -1463,8 +1464,22 @@ function PriceWatchTab() {
     <div>
       <div className="section-title">💸 比價清單</div>
       <div className="item-meta" style={{ marginBottom: 12 }}>
-        填好想監測的商品，Jarvis 會照清單到各平台比價，異常低價時通報品名＋預估結帳金額＋連結。
+        程式自動盯價：momo／PChome 每 5 分鐘、蝦皮／酷澎／SHEIN 每小時檢查一次，達標才通報。
       </div>
+      {alerts && alerts.length > 0 && (
+        <div className="item-card" style={{ marginBottom: 14, borderColor: "#e53935" }}>
+          <div style={{ flex: 1 }}>
+            <div className="item-name">🔴 最新達標通報</div>
+            {alerts.slice().sort((a, b) => (b.timestamp?.toMillis?.() || 0) - (a.timestamp?.toMillis?.() || 0)).slice(0, 5).map((a) => (
+              <div className="item-meta" key={a.id} style={{ marginTop: 6 }}>
+                💸 {a.brand ? `${a.brand} ` : ""}{a.name}｜{a.platform} ${Number(a.price).toLocaleString()}
+                {a.reason ? `（${a.reason}）` : ""}｜{formatDate(a.timestamp)}
+                {a.url && <> <a href={a.url} target="_blank" rel="noreferrer">看商品</a></>}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
       {!showForm && (
         <button className="add-btn" style={{ width: "100%", minHeight: 52, marginBottom: 14 }} onClick={startAdd}>
           ＋ 新增監測商品
@@ -1530,6 +1545,23 @@ function PriceWatchTab() {
               ))}
             </div>
             {d.note && <div className="item-meta" style={{ marginTop: 4 }}>📝 {d.note}</div>}
+            {d.lastCheck && (
+              <div className="item-meta" style={{ marginTop: 6 }}>
+                {Object.entries(d.lastCheck).map(([p, v]) => (
+                  <span key={p} style={{ marginRight: 8 }}>
+                    {p}：{v.status === "ok" ? `$${Number(v.price).toLocaleString()}`
+                      : v.status === "blocked" ? "🚫被擋"
+                      : v.status === "not_found" ? "查不到" : "錯誤"}
+                  </span>
+                ))}
+                {d.lastCheckedAt && <span>（{formatDate(d.lastCheckedAt)} 檢查）</span>}
+              </div>
+            )}
+            {d.lastSuspicious && (
+              <div className="item-meta" style={{ marginTop: 4 }}>
+                ⚠️ 疑似假低價未通報：{d.lastSuspicious.platform} ${Number(d.lastSuspicious.price).toLocaleString()}（{d.lastSuspicious.reason}）
+              </div>
+            )}
           </div>
           <div className="action-row">
             <button className="icon-btn" onClick={() => toggleEnabled(d)}

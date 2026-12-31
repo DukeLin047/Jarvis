@@ -3,6 +3,7 @@ const { onSchedule } = require("firebase-functions/v2/scheduler");
 const admin = require("firebase-admin");
 const crypto = require("crypto");
 const { createGeminiClient, friendlyGeminiError } = require("./gemini");
+const { runPriceCheck } = require("./pricewatch");
 
 admin.initializeApp();
 const db = admin.firestore();
@@ -920,6 +921,20 @@ exports.dailyReminderCheck = onSchedule(
   }
 );
 
+// ---------- 免費程式盯價（不用 LLM） ----------
+// 排程每 5 分鐘；程式內分層：momo/PChome 每 5 分鐘，蝦皮/酷澎/SHEIN 每小時。
+// 達標才寫 priceAlerts 並推播到已開啟提醒的群組（settings.reminderEnabled）。
+exports.priceWatchCheck = onSchedule(
+  { schedule: "every 5 minutes", timeZone: "Asia/Taipei", timeoutSeconds: 300 },
+  async () => {
+    const summary = await runPriceCheck(db, pushMessage);
+    console.log("priceWatchCheck", JSON.stringify({
+      items: summary.items, checked: summary.checked,
+      alerts: summary.alerts.length, suspicious: summary.suspicious.length,
+    }));
+  }
+);
+
 // ---------- 說明 ----------
 
 const HELP_TEXT_1 = `🏠 家庭小管家 使用說明 (1/2)
@@ -1235,6 +1250,23 @@ exports.lineWebhook = onRequest(async (req, res) => {
           await handleAddNote(text.slice(2).trim(), groupId, actor, replyToken);
         } else if (text.startsWith("提醒")) {
           await handleSetReminder(text.slice(2).trim(), groupId, replyToken);
+        } else if (text === "盯價" || text === "比價" || text === "盯價檢查") {
+          const summary = await runPriceCheck(db, pushMessage, { force: true });
+          const snap = await db.collection("priceWatch").where("enabled", "==", true).get();
+          const lines = snap.docs.map((d) => {
+            const it = d.data();
+            const lc = it.lastCheck || {};
+            const parts = Object.entries(lc).map(([p, v]) =>
+              v.status === "ok" ? `${p} $${Number(v.price).toLocaleString()}`
+                : v.status === "blocked" ? `${p} 被擋`
+                : v.status === "not_found" ? `${p} 查不到` : `${p} 錯誤`);
+            return `🔎 ${it.brand ? it.brand + " " : ""}${it.name}\n${parts.join("｜") || "尚未檢查"}`;
+          });
+          const alertText = summary.alerts.length
+            ? `\n\n💸 達標：${summary.alerts.map((a) => `${a.name} ${a.platform} $${a.price.toLocaleString()}`).join("、")}`
+            : "";
+          await replyMessage(replyToken,
+            (lines.length ? `💸 盯價檢查完成\n${lines.join("\n")}` : "比價清單是空的，先到後台新增監測商品") + alertText);
         } else if (await phase2.routeText(text, groupId, await getActor(event.source), replyToken)) {
           // 全域搜尋（搜尋 關鍵字）
         } else if (await phase1Route(text, event, replyToken)) {
