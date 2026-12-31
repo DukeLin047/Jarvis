@@ -1607,27 +1607,63 @@ function SearchResults({ query }) {
   const todos = useCollection("todos");
   const notes = useCollection("notes");
   const shopping = useCollection("shopping");
+  const appointments = useCollection("appointments");
   const q = query.trim().toLowerCase();
   if (!expenses || !todos) return <div className="loading">載入中...</div>;
 
+  // 後台搜尋可查已過事件：標明「已過/已完成」與日期，未來的排前面
+  const now = new Date();
   const rows = [];
+  const push = (key, icon, title, meta, past, sortMs) =>
+    rows.push({ key, icon, title, meta, past, sortMs: sortMs || 0 });
+  const ts = (d) => d.timestamp?.toMillis?.() || 0;
   expenses.forEach((d) => { if (`${d.item} ${d.category} ${tagOf(d)}`.toLowerCase().includes(q))
-    rows.push({ key: "e"+d.id, icon: "💰", title: `${d.category} ${d.item} $${d.amount}`, meta: `🏷️ ${tagOf(d)} · ${creatorOf(d)} · ${formatDate(d.timestamp)}` }); });
+    push("e"+d.id, "💰", `${d.category} ${d.item} $${d.amount.toLocaleString()}`,
+      `🏷️ ${tagOf(d)} · ${creatorOf(d)} · ${formatDate(d.timestamp)}`, false, ts(d)); });
   (incomes || []).forEach((d) => { if (`${d.item} ${tagOf(d)}`.toLowerCase().includes(q))
-    rows.push({ key: "i"+d.id, icon: "💵", title: `${d.item} $${d.amount}`, meta: `🏷️ ${tagOf(d)} · ${creatorOf(d)} · ${formatDate(d.timestamp)}` }); });
-  todos.forEach((d) => { if ((d.content || "").toLowerCase().includes(q))
-    rows.push({ key: "t"+d.id, icon: "📌", title: `${d.done ? "✅" : "⬜"} ${d.content}`, meta: `${creatorOf(d)} · ${d.dueMonth ? `${d.dueMonth}/${d.dueDay} 到期` : formatDate(d.timestamp)}` }); });
-  (notes || []).forEach((d) => { if ((d.content || "").toLowerCase().includes(q))
-    rows.push({ key: "n"+d.id, icon: "📝", title: d.content, meta: `${creatorOf(d)} · ${formatDate(d.timestamp)}` }); });
+    push("i"+d.id, "💵", `${d.item} $${d.amount.toLocaleString()}`,
+      `🏷️ ${tagOf(d)} · ${creatorOf(d)} · ${formatDate(d.timestamp)}`, false, ts(d)); });
+  todos.forEach((d) => { if ((d.content || "").toLowerCase().includes(q)) {
+    let dueMs = null;
+    if (d.dueMonth) {
+      const created = ts(d) ? new Date(ts(d)) : now;
+      dueMs = new Date(created.getFullYear(), d.dueMonth - 1, d.dueDay).getTime();
+      if (ts(d) && dueMs < ts(d) - 86400000) dueMs = new Date(created.getFullYear() + 1, d.dueMonth - 1, d.dueDay).getTime();
+    }
+    const past = d.done || (dueMs !== null && dueMs < now.getTime() - 7 * 86400000)
+      || (!dueMs && ts(d) && now.getTime() - ts(d) > 30 * 86400000);
+    push("t"+d.id, "📌", `${d.content}`,
+      `${d.done ? "✅ 已完成" : past ? "⏳ 已過" : "⬜ 未完成"} · ${creatorOf(d)} · ${d.dueMonth ? `${d.dueMonth}/${d.dueDay} 到期` : formatDate(d.timestamp)}`,
+      past, dueMs || ts(d));
+  } });
+  (notes || []).forEach((d) => { if ((d.content || "").toLowerCase().includes(q)) {
+    const past = ts(d) && now.getTime() - ts(d) > 30 * 86400000;
+    push("n"+d.id, "📝", d.content,
+      `${past ? "⏳ 已過 · " : ""}${creatorOf(d)} · ${formatDate(d.timestamp)}`, past, ts(d));
+  } });
   (shopping || []).forEach((d) => { if ((d.item || "").toLowerCase().includes(q))
-    rows.push({ key: "s"+d.id, icon: "🛒", title: `${d.item}${d.done ? "（已買）" : "（還沒買）"}`, meta: `${creatorOf(d)} · ${formatDate(d.timestamp)}` }); });
+    push("s"+d.id, "🛒", `${d.item}`,
+      `${d.done ? "✅ 已買/已完成" : "⬜ 還沒買"} · ${creatorOf(d)} · ${formatDate(d.timestamp)}`,
+      !!d.done, ts(d)); });
+  (appointments || []).forEach((d) => {
+    const hay = `${d.patient || ""} ${d.hospital || ""} ${d.department || ""} ${d.doctor || ""} ${d.note || ""} ${d.date || ""} 回診 預約`.toLowerCase();
+    if (!hay.includes(q)) return;
+    const m = String(d.date || "").match(/(\d{4})[-\/](\d{1,2})[-\/](\d{1,2})/);
+    const ms = m ? new Date(+m[1], +m[2] - 1, +m[3]).getTime() : 0;
+    const past = !ms || ms < new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+    push("a"+d.id, "🏥",
+      `${d.date || ""}${d.time ? " " + d.time : ""} ${[d.patient, d.hospital, d.department].filter(Boolean).join(" ")}`,
+      `${past ? "⏳ 已過" : "📅 即將到來"}${d.doctor ? " · 醫生：" + d.doctor : ""} · 👤 ${d.createdByName || d.sender || "未標記"}`,
+      past, ms);
+  });
 
+  rows.sort((a, b) => (a.past === b.past ? b.sortMs - a.sortMs : a.past ? 1 : -1));
   if (rows.length === 0) return <div className="empty-state">找不到關於「{query}」的紀錄 🤔</div>;
   return (
     <div>
-      <div className="section-title">🔍 「{query}」共 {rows.length} 筆</div>
+      <div className="section-title">🔍 「{query}」共 {rows.length} 筆（含已過/已完成）</div>
       {rows.slice(0, 50).map((r) => (
-        <div className="item-card" key={r.key}>
+        <div className="item-card" key={r.key} style={r.past ? {opacity: 0.65} : null}>
           <div className="item-name">{r.icon} {r.title}</div>
           <div className="item-meta">{r.meta}</div>
         </div>
@@ -1824,7 +1860,7 @@ function App() {
       </div>
       <div className="search-wrap">
         <input className="search-input" value={query} onChange={(e) => setQuery(e.target.value)}
-          placeholder="🔍 搜尋記帳 / 待辦 / 備忘 / 採買" />
+          placeholder="🔍 搜尋記帳 / 待辦 / 備忘 / 採買 / 回診（含已過）" />
       </div>
       <div className="content">
         {query.trim() ? (

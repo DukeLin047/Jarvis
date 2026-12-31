@@ -4,6 +4,7 @@ const admin = require("firebase-admin");
 const crypto = require("crypto");
 const { createGeminiClient, friendlyGeminiError } = require("./gemini");
 const { runPriceCheck } = require("./pricewatch");
+const { isUpcomingTodo, isUpcomingNote, money } = require("./upcoming");
 
 admin.initializeApp();
 const db = admin.firestore();
@@ -232,9 +233,9 @@ async function checkBudgetWarning(groupId, category) {
     .reduce((s, d) => s + d.amount, 0);
 
   if (spent >= budget) {
-    return `\n\n⚠️ 本月「${category}」已超支！$${spent}／預算 $${budget}`;
+    return `\n\n⚠️ 本月「${category}」已超支！\n已花 ${money(spent)}／預算 ${money(budget)}`;
   } else if (spent >= budget * 0.8) {
-    return `\n\n🔔 本月「${category}」已花 $${spent}，接近預算 $${budget}`;
+    return `\n\n🔔 本月「${category}」接近預算\n已花 ${money(spent)}／預算 ${money(budget)}`;
   }
   return "";
 }
@@ -256,7 +257,7 @@ async function handleDeleteExpense(keyword, groupId, replyToken) {
   const target = docs[0];
   const data = target.data();
   await target.ref.delete();
-  await replyMessage(replyToken, `已刪除 🗑️\n${data.category} - ${data.item} $${data.amount}`);
+  await replyMessage(replyToken, `🗑️ 已刪除記帳\n\n${data.category} - ${data.item}\n金額：${money(data.amount)}`);
 }
 
 async function handleEditExpense(text, groupId, actor, replyToken) {
@@ -296,7 +297,7 @@ async function handleEditExpense(text, groupId, actor, replyToken) {
   });
   await replyMessage(
     replyToken,
-    `已修改 ✏️\n${old.category} - ${old.item} $${old.amount}\n→ ${parsed.category} - ${parsed.item} $${parsed.amount}\n修改人: ${actor.name}`
+    `✏️ 已修改記帳\n\n${old.category} - ${old.item} ${money(old.amount)}\n→ ${parsed.category} - ${parsed.item} ${money(parsed.amount)}\n修改人：${actor.name}`
   );
 }
 
@@ -328,7 +329,7 @@ async function handleAddExpense(text, groupId, actor, replyToken) {
 
   await replyMessage(
     replyToken,
-    `已記帳 ✅\n${parsed.category} - ${parsed.item}\n金額: $${parsed.amount}\n🏷️ 分帳: ${parsed.tag}\n日期: ${formatDate(now)}\n👤 ${actor.name}${warning}`
+    `✅ 已記帳\n\n${parsed.category} - ${parsed.item}\n金額：${money(parsed.amount)}\n🏷️ 分帳：${parsed.tag}\n日期：${formatDate(now)}\n👤 ${actor.name}${warning}`
   );
 }
 
@@ -339,7 +340,7 @@ async function handleQueryExpense(text, groupId, replyToken) {
   const snap = await db.collection("expenses").where("groupId", "==", groupId).get();
   let docs = snap.docs.map((d) => d.data()).filter((d) => d.yearMonth === yearMonth);
 
-  let title = `📊 本月(${yearMonth})記帳統計`;
+  let title = `📊 本月記帳統計（${yearMonth}）`;
   if (arg && CATEGORIES.includes(arg)) {
     docs = docs.filter((d) => d.category === arg);
     title = `📊 本月「${arg}」明細`;
@@ -359,9 +360,9 @@ async function handleQueryExpense(text, groupId, replyToken) {
   if (arg && (CATEGORIES.includes(arg) || TAGS.includes(arg) || arg.startsWith("#"))) {
     const lines = docs
       .slice(0, 15)
-      .map((d) => `・${formatDate(d.timestamp?.toDate?.() || new Date())} ${d.item} $${d.amount} (${creatorLabel(d)})`);
+      .map((d) => `・${formatDate(d.timestamp?.toDate?.() || new Date())} ${d.item}　${money(d.amount)}\n　　${creatorLabel(d)}`);
     const total = docs.reduce((s, d) => s + d.amount, 0);
-    await replyMessage(replyToken, `${title}\n${lines.join("\n")}\n\n小計: $${total}`);
+    await replyMessage(replyToken, `${title}\n\n${lines.join("\n\n")}\n\n小計：${money(total)}`);
   } else {
     const byCategory = {};
     let total = 0;
@@ -371,12 +372,12 @@ async function handleQueryExpense(text, groupId, replyToken) {
     }
     const lines = Object.entries(byCategory)
       .sort((a, b) => b[1] - a[1])
-      .map(([cat, amt]) => `・${cat}: $${amt}`);
+      .map(([cat, amt]) => `・${cat}：${money(amt)}`);
     const byTag = {};
     for (const d of docs) byTag[d.tag || "家用"] = (byTag[d.tag || "家用"] || 0) + d.amount;
     const tagLines = Object.entries(byTag)
       .sort((a, b) => b[1] - a[1])
-      .map(([t, amt]) => `・🏷️${t}: $${amt}`);
+      .map(([t, amt]) => `・🏷️ ${t}：${money(amt)}`);
 
     const incomeSnap = await db.collection("incomes").where("groupId", "==", groupId).get();
     const incomeTotal = incomeSnap.docs
@@ -387,7 +388,7 @@ async function handleQueryExpense(text, groupId, replyToken) {
 
     await replyMessage(
       replyToken,
-      `${title}\n${lines.join("\n")}\n\n【分帳】\n${tagLines.join("\n")}\n\n支出總計: $${total}\n收入總計: $${incomeTotal}\n結餘: $${balance}\n\n輸入「查帳 類別」或「查帳 工作」可看明細`
+      `${title}\n\n【各類別】\n${lines.join("\n")}\n\n【分帳】\n${tagLines.join("\n")}\n\n支出總計：${money(total)}\n收入總計：${money(incomeTotal)}\n結餘：${money(balance)}\n\n輸入「查帳 類別」或「查帳 工作」可看明細`
     );
   }
 }
@@ -427,7 +428,7 @@ async function handleAddIncome(text, groupId, actor, replyToken) {
 
   await replyMessage(
     replyToken,
-    `已記錄收入 ✅\n${parsed.item}\n金額: $${parsed.amount}\n🏷️ 分帳: ${parsed.tag}\n日期: ${formatDate(now)}\n👤 ${actor.name}`
+    `✅ 已記錄收入\n\n${parsed.item}\n金額：${money(parsed.amount)}\n🏷️ 分帳：${parsed.tag}\n日期：${formatDate(now)}\n👤 ${actor.name}`
   );
 }
 
@@ -443,9 +444,9 @@ async function handleQueryIncome(groupId, replyToken) {
     await replyMessage(replyToken, "本月還沒有任何收入紀錄喔");
     return;
   }
-  const lines = docs.map((d) => `・${formatDate(d.timestamp?.toDate?.() || new Date())} ${d.item} $${d.amount} (${creatorLabel(d)})`);
+  const lines = docs.map((d) => `・${formatDate(d.timestamp?.toDate?.() || new Date())} ${d.item}　${money(d.amount)}\n　　${creatorLabel(d)}`);
   const total = docs.reduce((s, d) => s + d.amount, 0);
-  await replyMessage(replyToken, `💰 本月(${yearMonth})收入\n${lines.join("\n")}\n\n總計: $${total}`);
+  await replyMessage(replyToken, `💰 本月收入（${yearMonth}）\n\n${lines.join("\n\n")}\n\n總計：${money(total)}`);
 }
 
 // ---------- 預算 ----------
@@ -470,7 +471,7 @@ async function handleSetBudget(text, groupId, replyToken) {
     { budgets: { [category]: amount } },
     { merge: true }
   );
-  await replyMessage(replyToken, `已設定預算 ✅\n${category}: $${amount} / 月`);
+  await replyMessage(replyToken, `✅ 已設定預算\n\n${category}：${money(amount)}／月`);
 }
 
 async function handleQueryBudget(groupId, replyToken) {
@@ -492,10 +493,10 @@ async function handleQueryBudget(groupId, replyToken) {
     const budget = budgets[cat];
     const pct = Math.round((spent / budget) * 100);
     const flag = spent >= budget ? "⚠️" : spent >= budget * 0.8 ? "🔔" : "✅";
-    return `${flag} ${cat}: $${spent} / $${budget} (${pct}%)`;
+    return `${flag} ${cat}：${money(spent)}／${money(budget)}（${pct}%）`;
   });
 
-  await replyMessage(replyToken, `💳 本月(${yearMonth})預算狀況\n${lines.join("\n")}`);
+  await replyMessage(replyToken, `💳 本月預算狀況（${yearMonth}）\n\n${lines.join("\n\n")}`);
 }
 
 // ---------- 待辦 ----------
@@ -532,7 +533,7 @@ async function handleDeleteTodo(keyword, groupId, replyToken) {
   const target = docs[0];
   const content = target.data().content;
   await target.ref.delete();
-  await replyMessage(replyToken, `已刪除待辦 🗑️\n「${content}」`);
+  await replyMessage(replyToken, `🗑️ 已刪除待辦\n\n「${content}」`);
 }
 
 async function handleEditTodo(text, groupId, actor, replyToken) {
@@ -564,7 +565,7 @@ async function handleEditTodo(text, groupId, actor, replyToken) {
     editedBy: actor.name, editedById: actor.id || "",
     editedAt: admin.firestore.FieldValue.serverTimestamp(),
   });
-  await replyMessage(replyToken, `已修改待辦 ✏️\n「${old}」→「${newContent}」\n修改人: ${actor.name}`);
+  await replyMessage(replyToken, `✏️ 已修改待辦\n\n「${old}」\n→「${newContent}」\n修改人：${actor.name}`);
 }
 
 async function handleAddTodo(text, groupId, actor, replyToken) {
@@ -589,26 +590,27 @@ async function handleAddTodo(text, groupId, actor, replyToken) {
     timestamp: admin.firestore.FieldValue.serverTimestamp(),
   });
 
-  const dueText = dueMonth ? `\n提醒日期: ${dueMonth}/${dueDay}` : "";
-  await replyMessage(replyToken, `已加入待辦 ✅\n「${content}」${dueText}\n👤 ${actor.name}`);
+  const dueText = dueMonth ? `\n提醒日期：${dueMonth}/${dueDay}` : "";
+  await replyMessage(replyToken, `✅ 已加入待辦\n\n「${content}」${dueText}\n👤 ${actor.name}`);
 }
 
 async function handleQueryTodo(groupId, replyToken) {
   const snap = await db.collection("todos").where("groupId", "==", groupId).get();
+  const now = taipeiNow();
   const docs = snap.docs
     .map((d) => d.data())
-    .filter((d) => !d.done)
+    .filter((d) => isUpcomingTodo(d, now))
     .sort((a, b) => (a.timestamp?.toMillis?.() || 0) - (b.timestamp?.toMillis?.() || 0));
 
   if (docs.length === 0) {
-    await replyMessage(replyToken, "目前沒有待辦事項 🎉");
+    await replyMessage(replyToken, "📝 待辦事項\n\n目前沒有即將到來的待辦 🎉\n已過的待辦可以到後台搜尋框查詢。");
     return;
   }
   const lines = docs.map((d, i) => {
-    const due = d.dueMonth ? ` (${d.dueMonth}/${d.dueDay})` : "";
-    return `${i + 1}. ${d.content}${due} (${creatorLabel(d)})`;
+    const due = d.dueMonth ? `（${d.dueMonth}/${d.dueDay} 到期）` : "";
+    return `${i + 1}. ${d.content}${due}\n　　${creatorLabel(d)}`;
   });
-  await replyMessage(replyToken, `📝 待辦事項\n${lines.join("\n")}\n\n完成後輸入「完成 關鍵字」`);
+  await replyMessage(replyToken, `📝 待辦事項（${docs.length} 項）\n\n${lines.join("\n\n")}\n\n完成後輸入「完成 關鍵字」`);
 }
 
 async function handleCompleteTodo(keyword, groupId, actor, replyToken) {
@@ -628,7 +630,7 @@ async function handleCompleteTodo(keyword, groupId, actor, replyToken) {
     doneBy: actor.name, completedById: actor.id || "", completedByName: actor.name,
     doneAt: admin.firestore.FieldValue.serverTimestamp(),
   });
-  await replyMessage(replyToken, `已完成 ✅\n「${target.data().content}」\n完成人: ${actor.name}`);
+  await replyMessage(replyToken, `✅ 已完成\n\n「${target.data().content}」\n完成人：${actor.name}`);
 }
 
 // ---------- 備忘 ----------
@@ -650,7 +652,7 @@ async function handleDeleteNote(keyword, groupId, replyToken) {
   const target = docs[0];
   const content = target.data().content;
   await target.ref.delete();
-  await replyMessage(replyToken, `已刪除備忘 🗑️\n「${content}」`);
+  await replyMessage(replyToken, `🗑️ 已刪除備忘\n\n「${content}」`);
 }
 
 async function handleEditNote(text, groupId, actor, replyToken) {
@@ -678,7 +680,7 @@ async function handleEditNote(text, groupId, actor, replyToken) {
     editedBy: actor.name, editedById: actor.id || "",
     editedAt: admin.firestore.FieldValue.serverTimestamp(),
   });
-  await replyMessage(replyToken, `已修改備忘 ✏️\n「${old}」→「${newContent}」\n修改人: ${actor.name}`);
+  await replyMessage(replyToken, `✏️ 已修改備忘\n\n「${old}」\n→「${newContent}」\n修改人：${actor.name}`);
 }
 
 async function handleAddNote(content, groupId, actor, replyToken) {
@@ -692,18 +694,20 @@ async function handleAddNote(content, groupId, actor, replyToken) {
     sender: actor.name, createdById: actor.id || "", createdByName: actor.name,
     timestamp: admin.firestore.FieldValue.serverTimestamp(),
   });
-  await replyMessage(replyToken, `已記錄備忘 ✅\n「${content}」\n日期: ${formatDate(taipeiNow())}\n👤 ${actor.name}`);
+  await replyMessage(replyToken, `✅ 已記錄備忘\n\n「${content}」\n日期：${formatDate(taipeiNow())}\n👤 ${actor.name}`);
 }
 
 async function handleQueryNote(groupId, replyToken) {
   const snap = await db.collection("notes").where("groupId", "==", groupId).get();
+  const now = taipeiNow();
   const docs = snap.docs
     .map((d) => d.data())
+    .filter((d) => isUpcomingNote(d, now))
     .sort((a, b) => (b.timestamp?.toMillis?.() || 0) - (a.timestamp?.toMillis?.() || 0))
     .slice(0, 10);
 
   if (docs.length === 0) {
-    await replyMessage(replyToken, "目前沒有備忘紀錄");
+    await replyMessage(replyToken, "📌 備忘提醒\n\n目前沒有即將到來的備忘。\n已過的備忘可以到後台搜尋框查詢。");
     return;
   }
 
@@ -718,10 +722,10 @@ async function handleQueryNote(groupId, replyToken) {
     group.items.push(d);
   }
 
-  let text = "📌 最近備忘\n";
+  let text = "📌 備忘提醒";
   for (const g of groups) {
     text += `\n${g.dateLabel}\n`;
-    text += g.items.map((d, i) => `${i + 1}. ${d.content} (${creatorLabel(d)})`).join("\n");
+    text += g.items.map((d, i) => `${i + 1}. ${d.content}\n　　${creatorLabel(d)}`).join("\n\n");
   }
 
   await replyMessage(replyToken, text);
@@ -781,15 +785,15 @@ async function handleQueryByDate(year, month, day, groupId, replyToken) {
     text += `\n\n【記帳】`;
     let n = 1;
     for (const d of expenses) {
-      text += `\n${n++}. ${d.category} ${d.item} -$${d.amount} (${creatorLabel(d)})`;
+      text += `\n${n++}. ${d.category} ${d.item}　-${money(d.amount)}\n　　${creatorLabel(d)}`;
     }
     for (const d of incomes) {
-      text += `\n${n++}. 收入 ${d.item} +$${d.amount} (${creatorLabel(d)})`;
+      text += `\n${n++}. 收入 ${d.item}　+${money(d.amount)}\n　　${creatorLabel(d)}`;
     }
     const expTotal = expenses.reduce((s, d) => s + d.amount, 0);
     const incTotal = incomes.reduce((s, d) => s + d.amount, 0);
-    text += `\n支出 $${expTotal}`;
-    if (incomes.length > 0) text += `／收入 $${incTotal}`;
+    text += `\n\n支出 ${money(expTotal)}`;
+    if (incomes.length > 0) text += `／收入 ${money(incTotal)}`;
   }
 
   // 待辦
@@ -798,7 +802,7 @@ async function handleQueryByDate(year, month, day, groupId, replyToken) {
     todos.forEach((d, i) => {
       const mark = d.done ? "✅" : "⬜";
       const tag = d._due ? " 📌到期" : "";
-      text += `\n${i + 1}. ${mark} ${d.content}${tag} (${creatorLabel(d)})`;
+      text += `\n${i + 1}. ${mark} ${d.content}${tag}\n　　${creatorLabel(d)}`;
     });
   }
 
@@ -806,7 +810,7 @@ async function handleQueryByDate(year, month, day, groupId, replyToken) {
   if (notes.length > 0) {
     text += `\n\n【備忘】`;
     notes.forEach((d, i) => {
-      text += `\n${i + 1}. ${d.content} (${creatorLabel(d)})`;
+      text += `\n${i + 1}. ${d.content}\n　　${creatorLabel(d)}`;
     });
   }
 
@@ -848,7 +852,7 @@ async function handleSetReminder(text, groupId, replyToken) {
     { reminderEnabled: true, reminderTime: time },
     { merge: true }
   );
-  await replyMessage(replyToken, `已開啟每日待辦提醒 ⏰\n時間: ${time}\n（每天這個時間會自動傳目前所有未完成待辦）`);
+  await replyMessage(replyToken, `⏰ 已開啟每日待辦提醒\n\n時間：${time}\n每天這個時間傳即將到來的待辦清單。`);
 }
 
 const DUE_DATE_CHECK_TIME = "08:00"; // 每天固定檢查一次「今天到期」的待辦
@@ -873,18 +877,18 @@ exports.dailyReminderCheck = onSchedule(
       const todoSnap = await db.collection("todos").where("groupId", "==", groupId).get();
       const undone = todoSnap.docs
         .map((d) => d.data())
-        .filter((d) => !d.done)
+        .filter((d) => isUpcomingTodo(d, taipei))
         .sort((a, b) => (a.timestamp?.toMillis?.() || 0) - (b.timestamp?.toMillis?.() || 0));
 
       let text;
       if (undone.length === 0) {
-        text = "⏰ 每日待辦提醒\n目前沒有待辦事項 🎉";
+        text = "⏰ 每日待辦提醒\n\n目前沒有即將到來的待辦 🎉";
       } else {
         const lines = undone.map((d, i) => {
-          const due = d.dueMonth ? ` (${d.dueMonth}/${d.dueDay})` : "";
-          return `${i + 1}. ${d.content}${due} (${creatorLabel(d)})`;
+          const due = d.dueMonth ? `（${d.dueMonth}/${d.dueDay} 到期）` : "";
+          return `${i + 1}. ${d.content}${due}\n　　${creatorLabel(d)}`;
         });
-        text = `⏰ 每日待辦提醒\n${lines.join("\n")}`;
+        text = `⏰ 每日待辦提醒（${undone.length} 項）\n\n${lines.join("\n\n")}`;
       }
       await pushMessage(groupId, text);
     }
@@ -912,8 +916,8 @@ exports.dailyReminderCheck = onSchedule(
 
       for (const groupId of Object.keys(byGroup)) {
         const items = byGroup[groupId];
-        const lines = items.map((it, i) => `${i + 1}. ${it.data.content} (${it.data.sender})`);
-        const text = `📅 今天到期的待辦\n${lines.join("\n")}`;
+        const lines = items.map((it, i) => `${i + 1}. ${it.data.content}\n　　${creatorLabel(it.data)}`);
+        const text = `📅 今天到期的待辦\n\n${lines.join("\n\n")}`;
         await pushMessage(groupId, text);
         await Promise.all(items.map((it) => it.ref.update({ remindedDate: todayStr })));
       }
@@ -1260,13 +1264,13 @@ exports.lineWebhook = onRequest(async (req, res) => {
               v.status === "ok" ? `${p} $${Number(v.price).toLocaleString()}`
                 : v.status === "blocked" ? `${p} 被擋`
                 : v.status === "not_found" ? `${p} 查不到` : `${p} 錯誤`);
-            return `🔎 ${it.brand ? it.brand + " " : ""}${it.name}\n${parts.join("｜") || "尚未檢查"}`;
+            return `🔎 ${it.brand ? it.brand + " " : ""}${it.name}\n　　${parts.join("｜") || "尚未檢查"}`;
           });
           const alertText = summary.alerts.length
-            ? `\n\n💸 達標：${summary.alerts.map((a) => `${a.name} ${a.platform} $${a.price.toLocaleString()}`).join("、")}`
+            ? `\n\n💸 達標\n${summary.alerts.map((a) => `・${a.name}\n　　${a.platform} ${money(a.price)}`).join("\n")}`
             : "";
           await replyMessage(replyToken,
-            (lines.length ? `💸 盯價檢查完成\n${lines.join("\n")}` : "比價清單是空的，先到後台新增監測商品") + alertText);
+            (lines.length ? `💸 盯價檢查完成\n\n${lines.join("\n\n")}` : "💸 盯價\n\n比價清單是空的，先到後台新增監測商品。") + alertText);
         } else if (await phase2.routeText(text, groupId, await getActor(event.source), replyToken)) {
           // 全域搜尋（搜尋 關鍵字）
         } else if (await phase1Route(text, event, replyToken)) {

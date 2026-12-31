@@ -6,6 +6,8 @@
 // downloadLineContent(messageId) -> { mimeType, base64, size } | null
 // geminiParseMedia(mimeType, base64, messageType) -> 解析 JSON | { error }
 
+const { isUpcomingTodo, isUpcomingNote, isUpcomingShopping, isUpcomingAppt, money } = require("./upcoming");
+
 module.exports = function createPhase2(deps) {
   const {
     db, admin, replyQuick, replyMessage, taipeiNow, formatDate,
@@ -85,20 +87,20 @@ module.exports = function createPhase2(deps) {
       .filter((d) => d.ms >= now)
       .sort((a, b) => a.ms - b.ms);
     if (!upcoming.length) {
-      await replyMessage(replyToken, "目前沒有記錄到未來的回診 🏥\n把回診單照片傳到群組，我辨識後幫你記，之後打「回診」就能查。");
+      await replyMessage(replyToken, "🏥 回診查詢\n\n目前沒有記錄到未來的回診。\n把回診單照片傳到群組，我辨識後幫你記，之後打「回診」就能查。");
       return true;
     }
-    const fmt = (d) => `${d.data.date}${d.data.time ? " " + d.data.time : ""} ${[d.data.patient, d.data.hospital, d.data.department, d.data.doctor].filter(Boolean).join(" ")}${d.data.note ? `（${d.data.note}）` : ""}（${creatorLabel(d.data)}）`;
-    let text = `🏥 下一次回診\n${fmt(upcoming[0])}`;
-    if (upcoming.length > 1) text += `\n\n近期回診（共 ${upcoming.length} 次）\n` + upcoming.slice(0, 8).map((d) => `・${fmt(d)}`).join("\n");
+    const fmt = (d) => `📅 ${d.data.date}${d.data.time ? " " + d.data.time : ""}\n　　${[d.data.patient, d.data.hospital, d.data.department, d.data.doctor].filter(Boolean).join(" ")}${d.data.note ? `\n　　備註：${d.data.note}` : ""}\n　　${creatorLabel(d.data)}`;
+    let text = `🏥 下一次回診\n\n${fmt(upcoming[0])}`;
+    if (upcoming.length > 1) text += `\n\n近期回診（共 ${upcoming.length} 次）\n\n` + upcoming.slice(0, 8).map((d) => fmt(d)).join("\n\n");
     await replyMessage(replyToken, text);
     return true;
   }
 
   function describe(p) {
     const lines = [`${INTENT_LABEL[p.intent] || p.intent}`];
-    if (p.intent === "expense") lines.push(`${p.category} - ${p.item}`, `金額：$${p.amount}`, `🏷️ 分帳：${p.tag || "家用"}`);
-    else if (p.intent === "income") lines.push(`${p.item}`, `金額：$${p.amount}`, `🏷️ 分帳：${p.tag || "家用"}`);
+    if (p.intent === "expense") lines.push(`${p.category} - ${p.item}`, `金額：${money(p.amount)}`, `🏷️ 分帳：${p.tag || "家用"}`);
+    else if (p.intent === "income") lines.push(`${p.item}`, `金額：${money(p.amount)}`, `🏷️ 分帳：${p.tag || "家用"}`);
     else if (p.intent === "shopping") lines.push(`「${p.item}」`);
     else if (p.intent === "appointment") return describeAppt(p.appointment || {});
     else lines.push(`「${p.content}」`);
@@ -152,7 +154,7 @@ module.exports = function createPhase2(deps) {
       };
       const ref = await db.collection("pendingInbox").add(pending);
       await replyQuick(replyToken,
-        `🤔 這張照片我分不出是回診單還是收據，你告訴我是哪一種？\n\n🏥 若是回診：${describeAppt(appt).split("\n").slice(1).join(" / ")}\n💰 若是收據：${pending.item || "項目不明"} $${pending.amount}`,
+        `🤔 這張照片我分不出是回診單還是收據，你告訴我是哪一種？\n\n🏥 若是回診：${describeAppt(appt).split("\n").slice(1).join(" / ")}\n💰 若是收據：${pending.item || "項目不明"} ${money(pending.amount)}`,
         [btn("🏥 是回診單", `p2:asappt:${ref.id}`), btn("💰 是收據", `p2:asreceipt:${ref.id}`), btn("❌ 取消", `p2:cancel:${ref.id}`)]);
       return true;
     }
@@ -239,13 +241,13 @@ module.exports = function createPhase2(deps) {
           ...base, category: p.category, item: p.item, amount: p.amount,
           tag: p.tag || "家用", yearMonth: yearMonthOf(now),
         });
-        return `已記帳 ✅\n${p.category} - ${p.item}\n金額：$${p.amount}\n🏷️ 分帳：${p.tag || "家用"}\n日期：${formatDate(now)}\n👤 ${creator.name}`;
+        return `已記帳 ✅\n${p.category} - ${p.item}\n金額：${money(p.amount)}\n🏷️ 分帳：${p.tag || "家用"}\n日期：${formatDate(now)}\n👤 ${creator.name}`;
       case "income":
         await db.collection("incomes").add({
           ...base, item: p.item, amount: p.amount,
           tag: p.tag || "家用", yearMonth: yearMonthOf(now),
         });
-        return `已記錄收入 ✅\n${p.item}\n金額：$${p.amount}\n🏷️ 分帳：${p.tag || "家用"}\n日期：${formatDate(now)}\n👤 ${creator.name}`;
+        return `已記錄收入 ✅\n${p.item}\n金額：${money(p.amount)}\n🏷️ 分帳：${p.tag || "家用"}\n日期：${formatDate(now)}\n👤 ${creator.name}`;
       case "todo": {
         let dueMonth = null, dueDay = null;
         const m = String(p.content).match(/(\d{1,2})[\/月](\d{1,2})日?/);
@@ -445,19 +447,19 @@ module.exports = function createPhase2(deps) {
     const x = d.data;
     switch (src.col) {
       case "expenses":
-        return `・[${src.label} ${date}] ${x.category} ${x.item} $${x.amount}${x.tag && x.tag !== "家用" ? ` 🏷️${x.tag}` : ""}`;
+        return `💰 記帳 ${date}\n　　${x.category} ${x.item}　${money(x.amount)}${x.tag && x.tag !== "家用" ? `　🏷️${x.tag}` : ""}`;
       case "incomes":
-        return `・[${src.label} ${date}] ${x.item} $${x.amount}`;
+        return `💵 收入 ${date}\n　　${x.item}　${money(x.amount)}`;
       case "todos": {
         const due = x.dueMonth ? `（${x.dueMonth}/${x.dueDay} 到期）` : "";
-        return `・[${src.label} ${date}] ${x.done ? "✅" : "⬜"} ${x.content}${due}`;
+        return `📌 待辦${due}\n　　${x.content}`;
       }
       case "notes":
-        return `・[${src.label} ${date}] ${x.content}`;
+        return `📝 備忘 ${date}\n　　${x.content}`;
       case "shopping":
-        return `・[${src.label} ${date}] ${x.item}${x.done ? "（已買）" : "（還沒買）"}`;
+        return `🛒 採買（還沒買）\n　　${x.item}`;
       case "appointments":
-        return `・[回診] ${x.date || ""}${x.time ? " " + x.time : ""} ${[x.patient, x.hospital, x.department, x.doctor].filter(Boolean).join(" ")}`;
+        return `🏥 回診 ${x.date || ""}${x.time ? " " + x.time : ""}\n　　${[x.patient, x.hospital, x.department, x.doctor].filter(Boolean).join(" ")}`;
       default:
         return `・[${src.label} ${date}]`;
     }
@@ -477,6 +479,12 @@ module.exports = function createPhase2(deps) {
     for (const src of SEARCH_SOURCES) {
       const docs = await fetchDocs(src.col, groupId);
       for (const d of docs) {
+        // 只提醒未發生：待辦/備忘/採買/回診只給即將到來或未完成的；
+        // 記帳/收入是查過去消費，不受此限。已過事件到後台搜尋查。
+        if (src.col === "todos" && !isUpcomingTodo(d.data, now)) continue;
+        if (src.col === "notes" && !isUpcomingNote(d.data, now)) continue;
+        if (src.col === "shopping" && !isUpcomingShopping(d.data, now)) continue;
+        if (src.col === "appointments" && !isUpcomingAppt(d.data, now)) continue;
         const hay = (src.fields.map((f) => String(d.data[f] || "")).join(" ") + (src.col === "appointments" ? " 回診 預約 看診" : "")).toLowerCase();
         const score = kws.filter((k) => hay.includes(k)).length;
         if (score === 0) continue;
@@ -497,15 +505,15 @@ module.exports = function createPhase2(deps) {
     if (hits.length === 0) {
       await replyMessage(
         replyToken,
-        `咦？我翻遍了記帳、待辦、備忘和採買清單，找不到關於「${kws.join("、")}」的紀錄 🤔\n換個關鍵字試試，或直接告訴我新的內容我幫你記。`
+        `🔍 查詢「${kws.join("、")}」\n\n找不到即將到來或未完成的相關紀錄 🤔\n已過的事件可以到後台搜尋框查詢，或換個關鍵字試試。`
       );
       return true;
     }
 
     hits.sort((a, b) => b.boost - a.boost || b.score - a.score || b.ms - a.ms);
     const shown = hits.slice(0, 8);
-    let text = `🔍 幫你查到 ${hits.length} 筆關於「${kws.join("、")}」的紀錄：\n`;
-    text += shown.map((h) => `${lineFor(h.src, h.d)}（${creatorLabel(h.d.data)}）`).join("\n");
+    let text = `🔍 查詢「${kws.join("、")}」（${hits.length} 筆）\n\n`;
+    text += shown.map((h) => `${lineFor(h.src, h.d)}\n　　${creatorLabel(h.d.data)}`).join("\n\n");
     if (hits.length > shown.length) text += `\n…還有 ${hits.length - shown.length} 筆，關鍵字再精確一點可以縮小範圍`;
     await replyMessage(replyToken, text);
     return true;

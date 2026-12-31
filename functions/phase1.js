@@ -5,6 +5,8 @@
 // replyQuick(replyToken, text, buttons)，buttons = [{label, data, displayText}]
 // data 以 "text:" 開頭表示送出文字指令，其餘為 postback data。
 
+const { isUpcomingTodo, isUpcomingNote, isUpcomingShopping, money, joinBlocks } = require("./upcoming");
+
 module.exports = function createPhase1(deps) {
   const { db, admin, replyQuick, taipeiNow, formatDate, yearMonthOf } = deps;
   const FV = () => admin.firestore.FieldValue;
@@ -46,7 +48,8 @@ module.exports = function createPhase1(deps) {
 
   async function undoneTodos(groupId) {
     const docs = await fetchDocs("todos", groupId);
-    return docs.filter((d) => !d.data.done).sort(byOldest);
+    const now = taipeiNow();
+    return docs.filter((d) => isUpcomingTodo(d.data, now)).sort(byOldest);
   }
 
   function tomorrowDueText(todos) {
@@ -62,13 +65,13 @@ module.exports = function createPhase1(deps) {
 
   async function showShopping(groupId, replyToken, prefix) {
     const docs = await fetchDocs("shopping", groupId);
-    const pending = docs.filter((d) => !d.data.done).sort(byOldest);
+    const pending = docs.filter((d) => isUpcomingShopping(d.data, taipeiNow())).sort(byOldest);
     let text = prefix ? prefix + "\n\n" : "";
     if (pending.length === 0) {
-      text += "🛒 採買清單是空的，補給都備齊囉 🎉\n要加東西傳「採買 尿布」就好";
+      text += "🛒 採買清單\n\n清單是空的，補給都備齊囉 🎉\n要加東西傳「採買 尿布」就好";
     } else {
-      text += `🛒 採買清單（還要買 ${pending.length} 項）\n`;
-      text += pending.map((d, i) => `${i + 1}. ${d.data.item}（${creatorLabel(d.data)}）`).join("\n");
+      text += `🛒 採買清單（還要買 ${pending.length} 項）\n\n`;
+      text += pending.map((d, i) => `${i + 1}. ${d.data.item}\n　　${creatorLabel(d.data)}`).join("\n\n");
       text += "\n\n買到哪項就點哪項 👇";
     }
     const buttons = pending
@@ -147,8 +150,8 @@ module.exports = function createPhase1(deps) {
       return;
     }
     const text =
-      "🔁 常買清單（點一下再加入）\n" +
-      freq.map((d, i) => `${i + 1}. ${d.data.item}（買過 ${d.data.buyCount} 次）`).join("\n");
+      "🔁 常買清單（點一下再加入）\n\n" +
+      freq.map((d, i) => `${i + 1}. ${d.data.item}\n　　買過 ${d.data.buyCount} 次`).join("\n\n");
     const buttons = freq.map((d) => btn(`➕ ${d.data.item}`, `p1:shop:readd:${d.id}`));
     buttons.push(btn("🛒 看採買清單", "text:採買清單"));
     await replyQuick(replyToken, text, buttons.slice(0, 13));
@@ -166,11 +169,11 @@ module.exports = function createPhase1(deps) {
       todayExpenseTotal(groupId),
       fetchDocs("appointments", groupId).catch(() => []),
     ]);
-    const pendingShop = shopping.filter((d) => !d.data.done).length;
-    const recentNotes = notes.sort(byNewest).slice(0, 3);
+    const pendingShop = shopping.filter((d) => isUpcomingShopping(d.data, now)).length;
+    const recentNotes = notes.filter((d) => isUpcomingNote(d.data, now)).sort(byNewest).slice(0, 3);
 
-    let text = `🛡️ 今日作戰板 ${formatDate(now)}\n`;
-    text += `\n📌 待辦（${todos.length}）`;
+    let text = `🛡️ 今日作戰板\n📅 ${formatDate(now)}`;
+    text += `\n\n📌 待辦（${todos.length}）`;
     if (todos.length === 0) text += "\n今天沒有待辦，輕鬆一下 🎉";
     else {
       text +=
@@ -184,7 +187,7 @@ module.exports = function createPhase1(deps) {
                 : d.data.dueMonth
                   ? ` (${d.data.dueMonth}/${d.data.dueDay})`
                   : "";
-            return `${i + 1}. ${d.data.content}${due}（${creatorLabel(d.data)}）`;
+            return `${i + 1}. ${d.data.content}${due}\n　　${creatorLabel(d.data)}`;
           })
           .join("\n");
       if (todos.length > 5) text += `\n…還有 ${todos.length - 5} 項，傳「查待辦」看全部`;
@@ -199,11 +202,11 @@ module.exports = function createPhase1(deps) {
         `・${d.data.date}${d.data.time ? " " + d.data.time : ""} ${[d.data.patient, d.data.hospital, d.data.department].filter(Boolean).join(" ")}`).join("\n");
     }
 
-    text += `\n\n📝 最近備忘`;
+    text += `\n\n📝 備忘提醒`;
     text +=
       recentNotes.length === 0
-        ? "\n（還沒有備忘）"
-        : "\n" + recentNotes.map((d) => `・${d.data.content}（${creatorLabel(d.data)}）`).join("\n");
+        ? "\n（沒有即將到來的備忘）"
+        : "\n" + recentNotes.map((d) => `・${d.data.content}\n　　${creatorLabel(d.data)}`).join("\n");
 
     const budgets =
       settingsDoc && settingsDoc.exists ? settingsDoc.data().budgets || {} : {};
@@ -223,12 +226,12 @@ module.exports = function createPhase1(deps) {
               .filter((d) => d.data.category === cat)
               .reduce((s, d) => s + (Number(d.data.amount) || 0), 0);
             const left = budgets[cat] - spent;
-            return `${left < 0 ? "⚠️" : "・"}${cat}：剩 $${left}（已花 $${spent}/$${budgets[cat]}）`;
+            return `${left < 0 ? "⚠️" : "・"}${cat}：剩 ${money(left)}\n　　已花 ${money(spent)}／預算 ${money(budgets[cat])}`;
           })
           .join("\n");
     }
 
-    text += `\n\n💸 今天已花：$${todayTotal}`;
+    text += `\n\n💸 今天已花：${money(todayTotal)}`;
     text += `\n🛒 採買還要買：${pendingShop} 項`;
 
     const buttons = [];
@@ -254,7 +257,7 @@ module.exports = function createPhase1(deps) {
     if (todos.length === 0) {
       await replyQuick(
         replyToken,
-        `🌙 晚間清倉\n今天完美收工，所有待辦都處理完了 ✨\n💸 今天花費：$${todayTotal}\n${tomorrowDueText(todos)}`,
+        `🌙 晚間清倉\n\n今天完美收工，所有待辦都處理完了 ✨\n\n💸 今天花費：${money(todayTotal)}\n${tomorrowDueText(todos)}`,
         [btn("🛡️ 今日作戰板", "text:今日作戰板")]
       );
       return;
@@ -262,7 +265,7 @@ module.exports = function createPhase1(deps) {
     if (remaining.length === 0) {
       await replyQuick(
         replyToken,
-        `🌙 晚間清倉\n剩下的 ${todos.length} 項都先跳過了，明天再處理也沒關係\n💸 今天花費：$${todayTotal}\n${tomorrowDueText(todos)}`,
+        `🌙 晚間清倉\n\n剩下的 ${todos.length} 項都先跳過了，明天再處理也沒關係\n\n💸 今天花費：${money(todayTotal)}\n${tomorrowDueText(todos)}`,
         [btn("🔄 重新清倉", "text:晚間清倉"), btn("🛡️ 今日作戰板", "text:今日作戰板")]
       );
       return;
@@ -273,7 +276,7 @@ module.exports = function createPhase1(deps) {
     const text =
       `🌙 晚間 2 分鐘清倉（還剩 ${remaining.length} 項）\n\n` +
       `「${cur.data.content}」${due}（${creatorLabel(cur.data)}）\n\n` +
-      `💸 今天花費：$${todayTotal}\n${tomorrowDueText(todos)}`;
+      `💸 今天花費：${money(todayTotal)}\n${tomorrowDueText(todos)}`;
     const skipList = [...skip, cur.id].join(",");
     const buttons = [
       btn("✅ 完成", `p1:todo:done:${cur.id}:cleanup`),

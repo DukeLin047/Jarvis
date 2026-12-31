@@ -280,8 +280,8 @@ if (pushMessage) {
 const settingsSnap = await db.collection("settings")
 .where("reminderEnabled", "==", true).get();
 const text =
-`💸 盯價達標！\n${item.brand? item.brand + " ": ""}${item.name}\n` +
-`${alert.platform} $${alert.price.toLocaleString()}（${alert.reason}）\n${alert.url}`;
+`💸 盯價達標！\n\n${item.brand? item.brand + " ": ""}${item.name}\n` +
+`平台：${alert.platform}\n價格：$${alert.price.toLocaleString()}\n${alert.reason}\n\n${alert.url}`;
 for (const s of settingsSnap.docs) {
 try { await pushMessage(s.id, text);} catch (e) { /* 推播失敗不擋流程 */}
 }
