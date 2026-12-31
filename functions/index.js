@@ -169,8 +169,8 @@ async function geminiParseMedia(mimeType, base64, messageType) {
   const kind = messageType === "audio" ? "語音" : "照片";
   const prompt = `你是家庭記帳助手的辨識引擎。使用者傳了一${messageType === "audio" ? "段" : "張"}${kind}，請辨識後只輸出 JSON，不要其他文字。
 可用類別：${CATEGORIES.join("、")}。
-格式：{"intent":"expense|income|todo|note|shopping|appointment|unsure|chat","category":"類別或空字串","item":"項目名稱","amount":金額數字或0,"content":"待辦或備忘內容","tag":"家用|工作|個人","transcript":"語音逐字稿，或照片文字重點","reply":"intent 為 chat 時的簡短回覆","appointment":{"patient":"就診者姓名或空字串","hospital":"醫院或空字串","department":"科別或空字串","doctor":"醫生或空字串","date":"YYYY-MM-DD 或空字串","time":"HH:MM 24小時制或空字串","note":"注意事項如抽血/空腹/帶健保卡或空字串"}}
-規則：語音先轉成文字再判斷；照片是回診單/預約單/掛號單（有就診日期、醫院科別）是 appointment，填 appointment 欄位，日期看不清楚就填空字串絕對不要編造；收據/發票照片抓總金額與店家或品項，是 expense；照片分不出是回診單還是收據是 unsure，appointment 與 item/amount 都盡量填；絕對不要輸出身分證字號、健保卡號等證件號碼；東西快沒了、要買但還沒買是 shopping（item 填物品名）；已花錢是 expense；收到錢是 income；要做的事是 todo（content 保留日期文字）；記住資訊是 note；金額看不清楚或沒有就填 0，絕對不要編造；無法歸類是 chat。tag 分帳：提到工作/公司/客戶是工作，個人花費是個人，沒提到是家用。`;
+格式：{"intent":"expense|income|todo|note|shopping|appointment|unsure|chat","category":"類別或空字串","item":"項目名稱","amount":金額數字或0,"content":"待辦或備忘內容","tag":"家用|工作|個人","transcript":"語音逐字稿，或照片文字重點","reply":"intent 為 chat 時的簡短回覆","appointments":[{"patient":"就診者姓名或空字串","hospital":"醫院或空字串","department":"科別或空字串","doctor":"醫生或空字串","date":"YYYY-MM-DD 或空字串","time":"HH:MM 24小時制或空字串","note":"注意事項如抽血/空腹/帶健保卡或空字串"}]}
+規則：語音先轉成文字再判斷；照片是回診單/預約單/掛號單（有就診日期、醫院科別）是 appointment，填 appointments 陣列：逐列掃描整張單不要漏列，有幾位醫生/幾個回診時段就填幾筆，同一天不同醫生分開、不同日期分開，每筆各自填就診者/醫院/科別/醫生/日期/時間/備註，共通的就診者與醫院每筆都要填，日期看不清楚就填空字串絕對不要編造；收據/發票照片抓總金額與店家或品項，是 expense；照片分不出是回診單還是收據是 unsure，appointments 與 item/amount 都盡量填；絕對不要輸出身分證字號、健保卡號等證件號碼；東西快沒了、要買但還沒買是 shopping（item 填物品名）；已花錢是 expense；收到錢是 income；要做的事是 todo（content 保留日期文字）；記住資訊是 note；金額看不清楚或沒有就填 0，絕對不要編造；無法歸類是 chat。tag 分帳：提到工作/公司/客戶是工作，個人花費是個人，沒提到是家用。`;
   const client = createGeminiClient({ apiKey: key });
   return client.generateJson([
     { text: prompt },
