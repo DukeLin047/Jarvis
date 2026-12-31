@@ -17,6 +17,9 @@ service cloud.firestore {
     match /shopping/{doc} {
       allow read, write: if true;
     }
+    match /priceWatch/{doc} {
+      allow read, write: if true;
+    }
     match /settings/{doc} {
       allow read, write: if true;
     }

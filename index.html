@@ -683,6 +683,7 @@ const db = firebase.firestore();
 const FAMILY_PASSWORD = "0313";
 const CATEGORIES = ["餐飲", "交通", "生活用品", "醫療", "娛樂", "其他"];
 const TAGS = ["家用", "工作", "個人"];
+const PLATFORMS = ["蝦皮", "酷澎", "momo", "PChome", "SHEIN"];
 const tagOf = (d) => d.tag || "家用";
 const creatorOf = (d) => "👤 " + (d.createdByName || d.sender || "未標記");
 function currentYearMonth() {
@@ -1393,6 +1394,153 @@ function ShoppingTab() {
   );
 }
 
+function PriceWatchTab() {
+  const items = useCollection("priceWatch");
+  const blank = { name: "", targetPrice: "", brand: "", spec: "", qty: 1, platforms: [...PLATFORMS], note: "", enabled: true };
+  const [form, setForm] = useState(blank);
+  const [editingId, setEditingId] = useState(null);
+  const [showForm, setShowForm] = useState(false);
+  const [saving, setSaving] = useState(false);
+  if (!items) return <div className="loading">載入中...</div>;
+
+  const sorted = items.slice().sort((a, b) => (b.enabled === false ? 0 : 1) - (a.enabled === false ? 0 : 1));
+  const set = (k, v) => setForm((f) => ({ ...f, [k]: v }));
+  const togglePlatform = (p) => set("platforms",
+    form.platforms.includes(p) ? form.platforms.filter((x) => x !== p) : [...form.platforms, p]);
+
+  const startAdd = () => { setForm(blank); setEditingId(null); setShowForm(true); };
+  const startEdit = (d) => {
+    setForm({
+      name: d.name || "", targetPrice: d.targetPrice ?? "", brand: d.brand || "",
+      spec: d.spec || "", qty: d.qty || 1,
+      platforms: Array.isArray(d.platforms) && d.platforms.length ? d.platforms : [...PLATFORMS],
+      note: d.note || "", enabled: d.enabled !== false,
+    });
+    setEditingId(d.id); setShowForm(true);
+  };
+  const save = async () => {
+    const name = form.name.trim();
+    if (!name) { window.alert("請填商品名稱／型號"); return; }
+    if (!form.platforms.length) { window.alert("至少勾選一個平台"); return; }
+    const tp = form.targetPrice === "" ? null : Number(form.targetPrice);
+    if (tp !== null && (!isFinite(tp) || tp <= 0)) { window.alert("期望價格請填數字"); return; }
+    const qty = Math.max(1, parseInt(form.qty, 10) || 1);
+    const now = firebase.firestore.FieldValue.serverTimestamp();
+    const data = {
+      name, targetPrice: tp, brand: form.brand.trim(), spec: form.spec.trim(), qty,
+      platforms: form.platforms, note: form.note.trim(), enabled: form.enabled, updatedAt: now,
+    };
+    setSaving(true);
+    try {
+      if (editingId) {
+        await db.collection("priceWatch").doc(editingId).update(data);
+      } else {
+        await db.collection("priceWatch").add({
+          ...data, sender: "網頁", createdById: "web", createdByName: "網頁",
+          createdAt: now, timestamp: now,
+        });
+      }
+      setShowForm(false); setEditingId(null); setForm(blank);
+    } catch (e) {
+      window.alert("儲存失敗，請再試一次");
+    }
+    setSaving(false);
+  };
+  const toggleEnabled = async (d) => {
+    await db.collection("priceWatch").doc(d.id).update({
+      enabled: d.enabled === false,
+      updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
+    });
+  };
+  const remove = async (d) => {
+    if (!window.confirm(`確定要刪除「${d.name}」嗎？`)) return;
+    await db.collection("priceWatch").doc(d.id).delete();
+  };
+
+  return (
+    <div>
+      <div className="section-title">💸 比價清單</div>
+      <div className="item-meta" style={{ marginBottom: 12 }}>
+        填好想監測的商品，Jarvis 會照清單到各平台比價，異常低價時通報品名＋預估結帳金額＋連結。
+      </div>
+      {!showForm && (
+        <button className="add-btn" style={{ width: "100%", minHeight: 52, marginBottom: 14 }} onClick={startAdd}>
+          ＋ 新增監測商品
+        </button>
+      )}
+      {showForm && (
+        <div className="item-card" style={{ marginBottom: 14 }}>
+          <div className="edit-form">
+            <input value={form.name} onChange={(e) => set("name", e.target.value)}
+              placeholder="商品名稱／型號（必填，有型號最準）" autoFocus />
+            <input value={form.targetPrice} onChange={(e) => set("targetPrice", e.target.value)}
+              placeholder="期望價格：低於多少通報（沒填＝比其他平台低30%才通報）"
+              inputMode="numeric" type="number" min="0" />
+            <div className="edit-form-row">
+              <input value={form.brand} onChange={(e) => set("brand", e.target.value)} placeholder="品牌（選填）" />
+              <input value={form.spec} onChange={(e) => set("spec", e.target.value)} placeholder="規格 尺寸/容量/顏色（選填）" />
+            </div>
+            <div className="edit-form-row">
+              <input value={form.qty} onChange={(e) => set("qty", e.target.value)}
+                placeholder="數量" inputMode="numeric" type="number" min="1" />
+              <input value={form.note} onChange={(e) => set("note", e.target.value)}
+                placeholder="備註，例：只要官方店（選填）" />
+            </div>
+            <div className="item-meta">比價平台（點選開／關）</div>
+            <div className="chip-row" style={{ marginBottom: 4 }}>
+              {PLATFORMS.map((p) => (
+                <button key={p} className={`chip ${form.platforms.includes(p) ? "active" : ""}`}
+                  style={{ minHeight: 44 }} onClick={() => togglePlatform(p)}>{p}</button>
+              ))}
+            </div>
+            <div className="chip-row" style={{ marginBottom: 4 }}>
+              <button className={`chip ${form.enabled ? "active" : ""}`} style={{ minHeight: 44 }}
+                onClick={() => set("enabled", !form.enabled)}>
+                {form.enabled ? "✅ 監測中" : "⏸️ 已停用"}
+              </button>
+            </div>
+            <div className="edit-btns">
+              <button className="btn-save" onClick={save} disabled={saving}>
+                {saving ? "儲存中..." : editingId ? "儲存修改" : "加入清單"}
+              </button>
+              <button className="btn-cancel" onClick={() => { setShowForm(false); setEditingId(null); }}>取消</button>
+            </div>
+          </div>
+        </div>
+      )}
+      {sorted.length === 0 && !showForm && (
+        <div className="empty-state">清單還是空的<br/>點上面「新增監測商品」填第一樣</div>
+      )}
+      {sorted.map((d) => (
+        <div className="item-card" key={d.id} style={{ opacity: d.enabled === false ? 0.55 : 1 }}>
+          <div style={{ flex: 1 }}>
+            <div className="item-name">
+              {d.enabled === false ? "⏸️ " : "🔎 "}{d.brand ? `${d.brand} ` : ""}{d.name}
+              {d.spec ? `（${d.spec}）` : ""}{(d.qty || 1) > 1 ? ` ×${d.qty}` : ""}
+            </div>
+            <div className="item-meta">
+              {d.targetPrice ? `🎯 低於 $${Number(d.targetPrice).toLocaleString()} 通報` : "🎯 低於其他平台 30% 通報"}
+              {" · "}{d.enabled === false ? "已停用" : "監測中"}{" · "}{creatorOf(d)}
+            </div>
+            <div className="item-meta" style={{ marginTop: 4 }}>
+              {(Array.isArray(d.platforms) && d.platforms.length ? d.platforms : PLATFORMS).map((p) => (
+                <span className="cat-tag" key={p} style={{ marginRight: 4 }}>{p}</span>
+              ))}
+            </div>
+            {d.note && <div className="item-meta" style={{ marginTop: 4 }}>📝 {d.note}</div>}
+          </div>
+          <div className="action-row">
+            <button className="icon-btn" onClick={() => toggleEnabled(d)}
+              aria-label={d.enabled === false ? "啟用" : "停用"}>{d.enabled === false ? "▶️" : "⏸️"}</button>
+            <button className="icon-btn" onClick={() => startEdit(d)} aria-label="編輯">✏️</button>
+            <button className="icon-btn" onClick={() => remove(d)} aria-label="刪除">🗑️</button>
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 function SearchResults({ query }) {
   const expenses = useCollection("expenses");
   const incomes = useCollection("incomes");
@@ -1631,9 +1779,10 @@ function App() {
               <div>
                 <div className="chip-row">
                   <button className={`chip ${moreTab==="note"?"active":""}`} onClick={() => setMoreTab("note")}>📝 備忘</button>
+                  <button className={`chip ${moreTab==="price"?"active":""}`} onClick={() => setMoreTab("price")}>💸 比價清單</button>
                   <button className={`chip ${moreTab==="help"?"active":""}`} onClick={() => setMoreTab("help")}>說明</button>
                 </div>
-                {moreTab === "note" ? <NoteTab /> : <HelpTab />}
+                {moreTab === "note" ? <NoteTab /> : moreTab === "price" ? <PriceWatchTab /> : <HelpTab />}
               </div>
             )}
           </React.Fragment>
