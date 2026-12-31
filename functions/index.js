@@ -925,9 +925,33 @@ exports.dailyReminderCheck = onSchedule(
   }
 );
 
+// ---------- 盯價通知開關（與每日提醒脫鉤） ----------
+// 在群組傳「盯價通知 開」註冊該群組為達標即時推播目標；不開啟每日摘要。
+async function handlePriceAlertToggle(text, groupId, replyToken) {
+  const arg = text.trim();
+  if (arg === "開" || arg === "開啟") {
+    await db.collection("settings").doc(groupId).set(
+      { priceAlertEnabled: true, priceAlertAt: new Date() }, { merge: true });
+    await replyMessage(replyToken,
+      "💸 盯價通知已開啟\n\n之後偵測到比你設定價格低的商品，會馬上在這個群組通知並附購買連結。\n沒有達標就不打擾。\n\n關閉請輸入「盯價通知 關」");
+    return;
+  }
+  if (arg === "關" || arg === "關閉") {
+    await db.collection("settings").doc(groupId).set(
+      { priceAlertEnabled: false }, { merge: true });
+    await replyMessage(replyToken, "💸 盯價通知已關閉 🔕\n\n達標只會顯示在後台比價清單。");
+    return;
+  }
+  const doc = await db.collection("settings").doc(groupId).get();
+  const on = doc.exists && doc.data().priceAlertEnabled;
+  await replyMessage(replyToken, on
+    ? "💸 盯價通知：開啟中\n\n達標會馬上在這個群組通知。\n關閉請輸入「盯價通知 關」"
+    : "💸 盯價通知：未開啟\n\n開啟請輸入「盯價通知 開」，達標會馬上在這個群組通知並附購買連結。");
+}
+
 // ---------- 免費程式盯價（不用 LLM） ----------
 // 排程每 5 分鐘；程式內分層：momo/PChome 每 5 分鐘，蝦皮/酷澎/SHEIN 每小時。
-// 達標才寫 priceAlerts 並推播到已開啟提醒的群組（settings.reminderEnabled）。
+// 達標才寫 priceAlerts 並即時推播到已註冊「盯價通知 開」的群組。
 exports.priceWatchCheck = onSchedule(
   { schedule: "every 5 minutes", timeZone: "Asia/Taipei", timeoutSeconds: 300 },
   async () => {
@@ -997,6 +1021,11 @@ const HELP_TEXT_2 = `🏠 家庭小管家 使用說明 (2/2)
 ・提醒 20:00 → 開啟，每天這時間傳待辦清單
 ・提醒 關閉 → 關閉
 ・提醒 → 查看目前設定
+
+【💸 盯價通知】
+・盯價通知 開 → 達標馬上在這個群組通知+購買連結
+・盯價通知 關 → 關閉
+・盯價 → 立即檢查一次各平台價格
 
 【🛒 採買清單】
 ・採買 尿布 → 加入清單（或直接說「尿布快沒了」）
@@ -1254,6 +1283,8 @@ exports.lineWebhook = onRequest(async (req, res) => {
           await handleAddNote(text.slice(2).trim(), groupId, actor, replyToken);
         } else if (text.startsWith("提醒")) {
           await handleSetReminder(text.slice(2).trim(), groupId, replyToken);
+        } else if (text.startsWith("盯價通知")) {
+          await handlePriceAlertToggle(text.slice(4).trim(), groupId, replyToken);
         } else if (text === "盯價" || text === "比價" || text === "盯價檢查") {
           const summary = await runPriceCheck(db, pushMessage, { force: true });
           const snap = await db.collection("priceWatch").where("enabled", "==", true).get();

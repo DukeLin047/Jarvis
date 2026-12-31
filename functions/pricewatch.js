@@ -212,6 +212,23 @@ return Object.assign({}, b, { reason: "比其他平台中位數 $" + Math.round(
 return null;
 }
 
+// 達標推播文字（統一排版）
+function buildAlertText(item, alert, nowMs) {
+const time = new Intl.DateTimeFormat("zh-TW", {
+timeZone: "Asia/Taipei", month: "numeric", day: "numeric",
+hour: "2-digit", minute: "2-digit", hour12: false,
+}).format(new Date(nowMs));
+const target = Number(item.targetPrice) || null;
+return `💸 盯價達標！\n\n` +
+`🛍️ ${item.brand ? item.brand + " " : ""}${item.name}\n\n` +
+`平台：${alert.platform}\n` +
+`價格：$${alert.price.toLocaleString()}\n` +
+(target ? `你的期望價：$${target.toLocaleString()}\n` : "") +
+`${alert.reason}\n\n` +
+`🔗 購買連結\n${alert.url || "（無連結）"}\n\n` +
+`偵測時間：${time}`;
+}
+
 // 主流程：db = firestore, pushMessage(to,text) 可選
 async function runPriceCheck(db, pushMessage, opts = {}) {
 const now = Date.now();
@@ -277,11 +294,10 @@ update.lastAlerted = { key: alertKey, at: new Date(now)};
 summary.alerts.push(alertDoc);
 
 if (pushMessage) {
+// 只推到已註冊「盯價通知 開」的群組，與每日提醒脫鉤；沒註冊就不推
 const settingsSnap = await db.collection("settings")
-.where("reminderEnabled", "==", true).get();
-const text =
-`💸 盯價達標！\n\n${item.brand? item.brand + " ": ""}${item.name}\n` +
-`平台：${alert.platform}\n價格：$${alert.price.toLocaleString()}\n${alert.reason}\n\n${alert.url}`;
+.where("priceAlertEnabled", "==", true).get();
+const text = buildAlertText(item, alert, now);
 for (const s of settingsSnap.docs) {
 try { await pushMessage(s.id, text);} catch (e) { /* 推播失敗不擋流程 */}
 }
@@ -294,4 +310,4 @@ await doc.ref.update(update);
 return summary;
 }
 
-module.exports = { runPriceCheck, parseBiggo, titleMatches, evaluateAlert, PLATFORM_INTERVAL_MS};
+module.exports = { runPriceCheck, parseBiggo, titleMatches, evaluateAlert, buildAlertText, PLATFORM_INTERVAL_MS};
