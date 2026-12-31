@@ -125,6 +125,7 @@
   .item-card {
     background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.06);
     border-radius: 4px; padding: 14px 16px; margin-bottom: 10px;
+    box-sizing: border-box; max-width: 100%; min-width: 0; overflow-wrap: anywhere;
   }
   .item-top { display: flex; justify-content: space-between; align-items: baseline; }
   .item-name { font-size: 15px; font-weight: 500; }
@@ -165,16 +166,17 @@
   .todo-check.checked { background: var(--sage); }
   .todo-check.checked::after { content: "✓"; color: var(--navy-deep); font-size: 13px; font-weight: 700; }
 
-  .edit-form { display: flex; flex-direction: column; gap: 8px; }
+  .edit-form { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
   .edit-form input, .edit-form select {
     background: var(--navy-deep); border: 1px solid rgba(201,169,106,0.35); border-radius: 3px;
     color: var(--parchment); font-size: 14px; padding: 8px 10px; font-family: inherit;
+    box-sizing: border-box; width: 100%; min-width: 0;
   }
-  .edit-form-row { display: flex; gap: 8px; }
-  .edit-form-row > * { flex: 1; }
+  .edit-form-row { display: flex; gap: 8px; min-width: 0; }
+  .edit-form-row > * { flex: 1 1 0; min-width: 0; }
   .edit-btns { display: flex; gap: 8px; margin-top: 2px; }
   .edit-btns button {
-    flex: 1; padding: 8px; border: none; border-radius: 3px; font-size: 13px; font-weight: 700;
+    flex: 1 1 0; min-width: 0; padding: 8px; border: none; border-radius: 3px; font-size: 13px; font-weight: 700;
     cursor: pointer; font-family: inherit;
   }
   .btn-save { background: var(--gold); color: var(--navy-deep); }
