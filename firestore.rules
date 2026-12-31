@@ -23,6 +23,9 @@ service cloud.firestore {
     match /priceAlerts/{doc} {
       allow read, write: if true;
     }
+    match /appointments/{doc} {
+      allow read, write: if true;
+    }
     match /settings/{doc} {
       allow read, write: if true;
     }

@@ -34,14 +34,73 @@ module.exports = function createPhase2(deps) {
 
   const INTENT_LABEL = {
     expense: "💰 記帳", income: "💵 收入", todo: "📝 待辦",
-    note: "📌 備忘", shopping: "🛒 採買清單",
+    note: "📌 備忘", shopping: "🛒 採買清單", appointment: "🏥 回診",
   };
+
+  // ---------- 回診 ----------
+  const cleanField = (v) => String(v || "").replace(/[A-Z][12]\d{8}/g, "").trim().slice(0, 60);
+  function apptFrom(parsed) {
+    const a = parsed.appointment || parsed;
+    return {
+      patient: cleanField(a.patient), hospital: cleanField(a.hospital),
+      department: cleanField(a.department), doctor: cleanField(a.doctor),
+      date: String(a.date || "").trim(), time: String(a.time || "").trim(),
+      note: cleanField(a.note),
+    };
+  }
+  function apptDateMs(date, time) {
+    const m = String(date || "").match(/(\d{4})[-\/](\d{1,2})[-\/](\d{1,2})/);
+    if (!m) return null;
+    const t = String(time || "").match(/(\d{1,2}):(\d{2})/);
+    const d = new Date(+m[1], +m[2] - 1, +m[3], t ? +t[1] : 23, t ? +t[2] : 59);
+    return isNaN(d) ? null : d.getTime();
+  }
+  function apptWarn(a) {
+    const ms = apptDateMs(a.date, a.time);
+    if (!ms) return "⚠️ 日期辨識不清，請按「✏️ 修改日期」打字補上（例：2027/1/5 09:30），我不會亂猜。";
+    if (ms < Date.now() - 12 * 3600 * 1000) return "⚠️ 這個日期已經過了，可能辨識錯誤，請確認或按「✏️ 修改日期」修正。";
+    return "";
+  }
+  function describeAppt(a) {
+    const lines = ["🏥 回診記錄"];
+    if (a.patient) lines.push(`就診者：${a.patient}`);
+    if (a.hospital || a.department) lines.push(`醫院/科別：${[a.hospital, a.department].filter(Boolean).join(" ")}`);
+    if (a.doctor) lines.push(`醫生：${a.doctor}`);
+    lines.push(`日期：${a.date || "（辨識不清）"}${a.time ? " " + a.time : ""}`);
+    if (a.note) lines.push(`備註：${a.note}`);
+    const w = apptWarn(a);
+    if (w) lines.push("", w);
+    return lines.join("\n");
+  }
+  async function replyApptConfirm(replyToken, id, a) {
+    await replyQuick(replyToken,
+      `📥 我辨識到回診資訊，對嗎？\n\n${describeAppt(a)}\n\n確認後我才會記錄，之後打「回診」隨時可查。`,
+      [btn("✅ 確認記錄", `p2:confirm:${id}`), btn("✏️ 修改日期", `p2:editdate:${id}`), btn("❌ 取消", `p2:cancel:${id}`)]);
+  }
+  async function listAppointments(groupId, replyToken) {
+    const docs = await fetchDocs("appointments", groupId);
+    const now = Date.now() - 12 * 3600 * 1000;
+    const upcoming = docs
+      .map((d) => ({ ...d, ms: apptDateMs(d.data.date, d.data.time) || 0 }))
+      .filter((d) => d.ms >= now)
+      .sort((a, b) => a.ms - b.ms);
+    if (!upcoming.length) {
+      await replyMessage(replyToken, "目前沒有記錄到未來的回診 🏥\n把回診單照片傳到群組，我辨識後幫你記，之後打「回診」就能查。");
+      return true;
+    }
+    const fmt = (d) => `${d.data.date}${d.data.time ? " " + d.data.time : ""} ${[d.data.patient, d.data.hospital, d.data.department, d.data.doctor].filter(Boolean).join(" ")}${d.data.note ? `（${d.data.note}）` : ""}（${creatorLabel(d.data)}）`;
+    let text = `🏥 下一次回診\n${fmt(upcoming[0])}`;
+    if (upcoming.length > 1) text += `\n\n近期回診（共 ${upcoming.length} 次）\n` + upcoming.slice(0, 8).map((d) => `・${fmt(d)}`).join("\n");
+    await replyMessage(replyToken, text);
+    return true;
+  }
 
   function describe(p) {
     const lines = [`${INTENT_LABEL[p.intent] || p.intent}`];
     if (p.intent === "expense") lines.push(`${p.category} - ${p.item}`, `金額：$${p.amount}`, `🏷️ 分帳：${p.tag || "家用"}`);
     else if (p.intent === "income") lines.push(`${p.item}`, `金額：$${p.amount}`, `🏷️ 分帳：${p.tag || "家用"}`);
     else if (p.intent === "shopping") lines.push(`「${p.item}」`);
+    else if (p.intent === "appointment") return describeAppt(p.appointment || {});
     else lines.push(`「${p.content}」`);
     if (p.transcript) lines.push(`\n🎧 辨識內容：${String(p.transcript).slice(0, 200)}`);
     return lines.join("\n");
@@ -79,6 +138,37 @@ module.exports = function createPhase2(deps) {
     }
 
     const intent = parsed.intent;
+    if (intent === "unsure" && messageType === "image") {
+      const appt = apptFrom(parsed);
+      const pending = {
+        groupId, sender: actor.name, createdById: actor.id || "", createdByName: actor.name,
+        intent: "unsure", appointment: appt,
+        category: categories.includes(parsed.category) ? parsed.category : "其他",
+        tag: (tags || []).includes(parsed.tag) ? parsed.tag : "家用",
+        item: String(parsed.item || "").trim(), amount: Math.round(Number(parsed.amount) || 0),
+        content: String(parsed.content || "").trim(), transcript: "",
+        source: messageType, status: "pending", createdAtMs: Date.now(),
+        timestamp: FV().serverTimestamp(),
+      };
+      const ref = await db.collection("pendingInbox").add(pending);
+      await replyQuick(replyToken,
+        `🤔 這張照片我分不出是回診單還是收據，你告訴我是哪一種？\n\n🏥 若是回診：${describeAppt(appt).split("\n").slice(1).join(" / ")}\n💰 若是收據：${pending.item || "項目不明"} $${pending.amount}`,
+        [btn("🏥 是回診單", `p2:asappt:${ref.id}`), btn("💰 是收據", `p2:asreceipt:${ref.id}`), btn("❌ 取消", `p2:cancel:${ref.id}`)]);
+      return true;
+    }
+    if (intent === "appointment") {
+      const appt = apptFrom(parsed);
+      const pending = {
+        groupId, sender: actor.name, createdById: actor.id || "", createdByName: actor.name,
+        intent: "appointment", appointment: appt, category: "其他", tag: "家用",
+        item: "", amount: 0, content: "", transcript: "",
+        source: messageType, status: "pending", createdAtMs: Date.now(),
+        timestamp: FV().serverTimestamp(),
+      };
+      const ref = await db.collection("pendingInbox").add(pending);
+      await replyApptConfirm(replyToken, ref.id, appt);
+      return true;
+    }
     if (intent === "chat" || !INTENT_LABEL[intent]) {
       await replyMessage(
         replyToken,
@@ -188,6 +278,12 @@ module.exports = function createPhase2(deps) {
         }
         return `已加入採買 ✅「${p.item}」👤 ${creator.name}\n傳「採買清單」可以查看`;
       }
+      case "appointment": {
+        const a = p.appointment || {};
+        if (!apptDateMs(a.date, a.time)) return "日期還沒確認好，先不記錄 🙏\n請重新傳照片，或按修改日期打字補上。";
+        await db.collection("appointments").add({ ...base, ...a });
+        return `已記錄回診 ✅\n${describeAppt(a).split("\n").slice(1).join("\n")}\n👤 ${creator.name}\n之後打「回診」隨時可查`;
+      }
       default:
         return "這個項目我沒辦法記錄 🙏";
     }
@@ -226,6 +322,22 @@ module.exports = function createPhase2(deps) {
       await replyMessage(replyToken, "已取消這筆操作，沒有記錄任何東西 👌");
       return true;
     }
+    if (action === "asappt" || action === "asreceipt") {
+      const next = action === "asappt" ? "appointment" : "expense";
+      await snap.ref.update({ intent: next });
+      if (next === "appointment") await replyApptConfirm(replyToken, id, p.appointment || {});
+      else await replyQuick(replyToken,
+        `📥 我這樣理解，對嗎？\n\n${describe({ ...p, intent: "expense" })}\n\n確認後我才會記錄。`,
+        [btn("✅ 確認無誤", `p2:confirm:${id}`), btn("✏️ 修改內容", `p2:edit:${id}`), btn("❌ 取消", `p2:cancel:${id}`)]);
+      return true;
+    }
+    if (action === "editdate") {
+      await snap.ref.update({ status: "editing", editKind: "date", editAtMs: Date.now() });
+      await replyQuick(replyToken,
+        `✏️ 修改回診日期\n${describeAppt(p.appointment || {})}\n\n請直接回覆正確日期時間，例如：2027/1/5 09:30\n（30 分鐘內有效，改完我會再讓你確認一次）`,
+        [btn("❌ 取消這筆", `p2:cancel:${id}`)]);
+      return true;
+    }
     if (action === "edit") {
       if (p.intent === "expense" || p.intent === "income") {
         await snap.ref.update({ status: "editing", editAtMs: Date.now() });
@@ -245,7 +357,7 @@ module.exports = function createPhase2(deps) {
     }
     if (action === "confirm") {
       if (p.status === "editing") {
-        await replyMessage(replyToken, "先回覆正確金額數字，我改好再讓你確認 ✏️");
+        await replyMessage(replyToken, p.editKind === "date" ? "先回覆正確日期時間（例：2027/1/5 09:30），我改好再讓你確認 ✏️" : "先回覆正確金額數字，我改好再讓你確認 ✏️");
         return true;
       }
       // 先標記完成再寫入，避免連點兩次重複入帳
@@ -261,6 +373,27 @@ module.exports = function createPhase2(deps) {
 
   async function routeEditAmount(text, groupId, actor, replyToken) {
     actor = normActor(actor);
+    const dm = String(text).trim().match(/^(?:改日期\s*)?(\d{4})[-\/](\d{1,2})[-\/](\d{1,2})(?:\s+(\d{1,2}):(\d{2}))?$/);
+    if (dm) {
+      const docs = await fetchDocs("pendingInbox", groupId);
+      const editing = docs.filter((d) => d.data.status === "editing" && d.data.editKind === "date")
+        .sort((a, b) => (b.data.editAtMs || 0) - (a.data.editAtMs || 0));
+      const mine = editing.filter((d) => ((actor.id && d.data.createdById === actor.id) || d.data.sender === actor.name));
+      const target = mine[0] || editing[0];
+      if (!target) return false;
+      const p = target.data;
+      if (Date.now() - (p.createdAtMs || 0) > PENDING_MS) {
+        await target.ref.update({ status: "expired" });
+        await replyMessage(replyToken, "這一項放太久過期了（超過 30 分鐘），請重新傳送一次 🙏");
+        return true;
+      }
+      const appt = { ...(p.appointment || {}),
+        date: `${dm[1]}-${String(dm[2]).padStart(2, "0")}-${String(dm[3]).padStart(2, "0")}`,
+        time: dm[4] ? `${String(dm[4]).padStart(2, "0")}:${dm[5]}` : (p.appointment?.time || "") };
+      await target.ref.update({ appointment: appt, status: "pending", editKind: null });
+      await replyApptConfirm(replyToken, target.id, appt);
+      return true;
+    }
     const m = String(text).trim().match(/^(?:改金額\s*)?\$?([\d,]+(?:\.\d+)?)\s*元?$/);
     if (!m) return false;
     const amount = Math.round(parseFloat(m[1].replace(/,/g, "")));
@@ -302,6 +435,7 @@ module.exports = function createPhase2(deps) {
     { col: "todos", label: "待辦", fields: ["content"] },
     { col: "notes", label: "備忘", fields: ["content"] },
     { col: "shopping", label: "採買", fields: ["item"] },
+    { col: "appointments", label: "回診", fields: ["patient", "hospital", "department", "doctor", "note", "date"] },
   ];
 
   function lineFor(src, d) {
@@ -322,6 +456,8 @@ module.exports = function createPhase2(deps) {
         return `・[${src.label} ${date}] ${x.content}`;
       case "shopping":
         return `・[${src.label} ${date}] ${x.item}${x.done ? "（已買）" : "（還沒買）"}`;
+      case "appointments":
+        return `・[回診] ${x.date || ""}${x.time ? " " + x.time : ""} ${[x.patient, x.hospital, x.department, x.doctor].filter(Boolean).join(" ")}`;
       default:
         return `・[${src.label} ${date}]`;
     }
@@ -341,11 +477,15 @@ module.exports = function createPhase2(deps) {
     for (const src of SEARCH_SOURCES) {
       const docs = await fetchDocs(src.col, groupId);
       for (const d of docs) {
-        const hay = src.fields.map((f) => String(d.data[f] || "")).join(" ").toLowerCase();
+        const hay = (src.fields.map((f) => String(d.data[f] || "")).join(" ") + (src.col === "appointments" ? " 回診 預約 看診" : "")).toLowerCase();
         const score = kws.filter((k) => hay.includes(k)).length;
         if (score === 0) continue;
         // 未來到期的待辦優先（回答「下次回診哪天」這類問題）
         let boost = 0;
+        if (src.col === "appointments") {
+          const ms = apptDateMs(d.data.date, d.data.time);
+          if (ms && ms >= Date.now() - 12 * 3600 * 1000) boost = 1;
+        }
         if (src.col === "todos" && !d.data.done && d.data.dueMonth) {
           const due = new Date(now.getFullYear(), d.data.dueMonth - 1, d.data.dueDay);
           if (due >= new Date(now.getFullYear(), now.getMonth(), now.getDate())) boost = 1;
@@ -373,10 +513,13 @@ module.exports = function createPhase2(deps) {
 
   async function routeText(text, groupId, actor, replyToken) {
     actor = normActor(actor);
+    if (/^(?:回診|查回診|下次回診|回診時間|預約)$/.test(text.trim())) {
+      return listAppointments(groupId, replyToken);
+    }
     const m = text.trim().match(/^(?:搜尋|查找|找)\s+(.+)$/);
     if (!m) return false;
     return search(m[1], groupId, replyToken);
   }
 
-  return { handleMedia, routePostback, routeText, routeEditAmount, search };
+  return { handleMedia, routePostback, routeText, routeEditAmount, search, listAppointments };
 };

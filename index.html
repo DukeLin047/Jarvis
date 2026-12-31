@@ -1396,6 +1396,32 @@ function ShoppingTab() {
   );
 }
 
+function AppointmentTab() {
+  const items = useCollection("appointments");
+  if (!items) return <div className="loading">載入中...</div>;
+  const today = new Date(); today.setHours(0,0,0,0);
+  const parse = (d) => { const m = String(d.date||"").match(/(\d{4})[-\/](\d{1,2})[-\/](\d{1,2})/); return m ? new Date(+m[1], +m[2]-1, +m[3]) : null; };
+  const sorted = items.slice().sort((a,b) => (parse(a)||0) - (parse(b)||0));
+  const upcoming = sorted.filter((d) => { const t = parse(d); return t && t >= today; });
+  const past = sorted.filter((d) => { const t = parse(d); return !t || t < today; }).reverse();
+  const card = (d) => (
+    <div className="item-card" key={d.id}>
+      <div>
+        <div className="item-name">🏥 {d.date}{d.time ? " " + d.time : ""} {[d.patient, d.hospital, d.department].filter(Boolean).join(" ")}</div>
+        <div className="item-meta">{[d.doctor ? "醫生：" + d.doctor : "", d.note || "", "👤 " + (d.createdByName || d.sender || "未標記")].filter(Boolean).join("・")}</div>
+      </div>
+    </div>
+  );
+  return (
+    <div>
+      <h2 className="section-title">🏥 回診記錄</h2>
+      <p className="item-meta">在 LINE 群組傳回診單照片，小幫手辨識確認後會記錄在這裡；打「回診」隨時可查。</p>
+      {upcoming.length === 0 ? <p className="item-meta">目前沒有未來的回診記錄</p> : upcoming.map(card)}
+      {past.length > 0 && <React.Fragment><h3 className="section-title">過去的回診</h3>{past.slice(0,20).map(card)}</React.Fragment>}
+    </div>
+  );
+}
+
 function PriceWatchTab() {
   const items = useCollection("priceWatch");
   const alerts = useCollection("priceAlerts");
@@ -1814,9 +1840,10 @@ function App() {
                 <div className="chip-row">
                   <button className={`chip ${moreTab==="note"?"active":""}`} onClick={() => setMoreTab("note")}>📝 備忘</button>
                   <button className={`chip ${moreTab==="price"?"active":""}`} onClick={() => setMoreTab("price")}>💸 比價清單</button>
+                  <button className={`chip ${moreTab==="appt"?"active":""}`} onClick={() => setMoreTab("appt")}>🏥 回診</button>
                   <button className={`chip ${moreTab==="help"?"active":""}`} onClick={() => setMoreTab("help")}>說明</button>
                 </div>
-                {moreTab === "note" ? <NoteTab /> : moreTab === "price" ? <PriceWatchTab /> : <HelpTab />}
+                {moreTab === "note" ? <NoteTab /> : moreTab === "price" ? <PriceWatchTab /> : moreTab === "appt" ? <AppointmentTab /> : <HelpTab />}
               </div>
             )}
           </React.Fragment>

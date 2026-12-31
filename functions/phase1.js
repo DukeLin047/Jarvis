@@ -158,12 +158,13 @@ module.exports = function createPhase1(deps) {
 
   async function showBoard(groupId, replyToken) {
     const now = taipeiNow();
-    const [todos, notes, shopping, settingsDoc, todayTotal] = await Promise.all([
+    const [todos, notes, shopping, settingsDoc, todayTotal, appts] = await Promise.all([
       undoneTodos(groupId),
       fetchDocs("notes", groupId),
       fetchDocs("shopping", groupId),
       db.collection("settings").doc(groupId).get(),
       todayExpenseTotal(groupId),
+      fetchDocs("appointments", groupId).catch(() => []),
     ]);
     const pendingShop = shopping.filter((d) => !d.data.done).length;
     const recentNotes = notes.sort(byNewest).slice(0, 3);
@@ -187,6 +188,15 @@ module.exports = function createPhase1(deps) {
           })
           .join("\n");
       if (todos.length > 5) text += `\n…還有 ${todos.length - 5} 項，傳「查待辦」看全部`;
+    }
+
+    const soonAppts = (appts || [])
+      .map((d) => ({ d, ms: (() => { const m = String(d.data.date || "").match(/(\d{4})[-\/](\d{1,2})[-\/](\d{1,2})/); return m ? new Date(+m[1], +m[2] - 1, +m[3]).getTime() : 0; })() }))
+      .filter((x) => x.ms >= new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime() && x.ms <= Date.now() + 7 * 86400000)
+      .sort((a, b) => a.ms - b.ms);
+    if (soonAppts.length) {
+      text += `\n\n🏥 近期回診（7天內）\n` + soonAppts.map(({ d }) =>
+        `・${d.data.date}${d.data.time ? " " + d.data.time : ""} ${[d.data.patient, d.data.hospital, d.data.department].filter(Boolean).join(" ")}`).join("\n");
     }
 
     text += `\n\n📝 最近備忘`;
