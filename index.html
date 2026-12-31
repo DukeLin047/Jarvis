@@ -1398,24 +1398,112 @@ function ShoppingTab() {
 
 function AppointmentTab() {
   const items = useCollection("appointments");
+  const blank = { patient: "", hospital: "", department: "", doctor: "", date: "", time: "", note: "" };
+  const [form, setForm] = useState(blank);
+  const [editingId, setEditingId] = useState(null);
+  const [showForm, setShowForm] = useState(false);
+  const [saving, setSaving] = useState(false);
   if (!items) return <div className="loading">載入中...</div>;
   const today = new Date(); today.setHours(0,0,0,0);
   const parse = (d) => { const m = String(d.date||"").match(/(\d{4})[-\/](\d{1,2})[-\/](\d{1,2})/); return m ? new Date(+m[1], +m[2]-1, +m[3]) : null; };
   const sorted = items.slice().sort((a,b) => (parse(a)||0) - (parse(b)||0));
   const upcoming = sorted.filter((d) => { const t = parse(d); return t && t >= today; });
   const past = sorted.filter((d) => { const t = parse(d); return !t || t < today; }).reverse();
+
+  const set = (k, v) => setForm((f) => ({ ...f, [k]: v }));
+  const startAdd = () => { setForm(blank); setEditingId(null); setShowForm(true); };
+  const startEdit = (d) => {
+    setForm({
+      patient: d.patient || "", hospital: d.hospital || "", department: d.department || "",
+      doctor: d.doctor || "", date: d.date || "", time: d.time || "", note: d.note || "",
+    });
+    setEditingId(d.id); setShowForm(true);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+  const save = async () => {
+    if (!form.date) { window.alert("請填回診日期"); return; }
+    const now = firebase.firestore.FieldValue.serverTimestamp();
+    const data = {
+      patient: form.patient.trim(), hospital: form.hospital.trim(),
+      department: form.department.trim(), doctor: form.doctor.trim(),
+      date: form.date, time: form.time, note: form.note.trim(), updatedAt: now,
+    };
+    setSaving(true);
+    try {
+      if (editingId) {
+        await db.collection("appointments").doc(editingId).update(data);
+      } else {
+        await db.collection("appointments").add({
+          ...data, sender: "網頁", createdById: "web", createdByName: "網頁",
+          createdAt: now, timestamp: now,
+        });
+      }
+      setShowForm(false); setEditingId(null); setForm(blank);
+    } catch (e) {
+      window.alert("儲存失敗，請再試一次");
+    }
+    setSaving(false);
+  };
+  const remove = async (d) => {
+    const label = [d.date, d.time, d.patient, d.hospital, d.department, d.doctor].filter(Boolean).join(" ");
+    if (!window.confirm(`確定要刪除這筆回診嗎？\n${label}`)) return;
+    await db.collection("appointments").doc(d.id).delete();
+    if (editingId === d.id) { setShowForm(false); setEditingId(null); }
+  };
+
   const card = (d) => (
     <div className="item-card" key={d.id}>
-      <div>
+      <div style={{ flex: 1 }}>
         <div className="item-name">🏥 {d.date}{d.time ? " " + d.time : ""} {[d.patient, d.hospital, d.department].filter(Boolean).join(" ")}</div>
         <div className="item-meta">{[d.doctor ? "醫生：" + d.doctor : "", d.note || "", "👤 " + (d.createdByName || d.sender || "未標記")].filter(Boolean).join("・")}</div>
+      </div>
+      <div className="action-row">
+        <button className="icon-btn" onClick={() => startEdit(d)} aria-label="編輯">✏️</button>
+        <button className="icon-btn" onClick={() => remove(d)} aria-label="刪除">🗑️</button>
       </div>
     </div>
   );
   return (
     <div>
       <h2 className="section-title">🏥 回診記錄</h2>
-      <p className="item-meta">在 LINE 群組傳回診單照片，小幫手辨識確認後會記錄在這裡；打「回診」隨時可查。</p>
+      <p className="item-meta">在 LINE 群組傳回診單照片，小幫手辨識確認後會記錄在這裡；打「回診」隨時可查。也可以在這裡手動新增、修改或刪除。</p>
+      {!showForm && (
+        <button className="add-btn" style={{ width: "100%", minHeight: 52, marginBottom: 14 }} onClick={startAdd}>
+          ＋ 新增回診
+        </button>
+      )}
+      {showForm && (
+        <div className="item-card" style={{ marginBottom: 14 }}>
+          <div className="edit-form">
+            <div className="edit-form-row">
+              <input value={form.date} onChange={(e) => set("date", e.target.value)}
+                type="date" aria-label="回診日期" />
+              <input value={form.time} onChange={(e) => set("time", e.target.value)}
+                type="time" aria-label="回診時間" />
+            </div>
+            <div className="edit-form-row">
+              <input value={form.patient} onChange={(e) => set("patient", e.target.value)}
+                placeholder="就診者（例：佑佑）" />
+              <input value={form.doctor} onChange={(e) => set("doctor", e.target.value)}
+                placeholder="醫生（選填）" />
+            </div>
+            <div className="edit-form-row">
+              <input value={form.hospital} onChange={(e) => set("hospital", e.target.value)}
+                placeholder="醫院（選填）" />
+              <input value={form.department} onChange={(e) => set("department", e.target.value)}
+                placeholder="科別（選填）" />
+            </div>
+            <input value={form.note} onChange={(e) => set("note", e.target.value)}
+              placeholder="備註，例：抽血／空腹／帶健保卡（選填）" />
+            <div className="edit-btns">
+              <button className="btn-save" onClick={save} disabled={saving}>
+                {saving ? "儲存中..." : editingId ? "儲存修改" : "新增回診"}
+              </button>
+              <button className="btn-cancel" onClick={() => { setShowForm(false); setEditingId(null); }}>取消</button>
+            </div>
+          </div>
+        </div>
+      )}
       {upcoming.length === 0 ? <p className="item-meta">目前沒有未來的回診記錄</p> : upcoming.map(card)}
       {past.length > 0 && <React.Fragment><h3 className="section-title">過去的回診</h3>{past.slice(0,20).map(card)}</React.Fragment>}
     </div>
