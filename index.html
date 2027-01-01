@@ -8,6 +8,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Noto+Serif+TC:wght@600;700&family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet">
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
 <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
 <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
@@ -682,7 +683,6 @@ const firebaseConfig = {
 firebase.initializeApp(firebaseConfig);
 const db = firebase.firestore();
 
-const FAMILY_PASSWORD = "0313";
 const CATEGORIES = ["餐飲", "交通", "生活用品", "醫療", "娛樂", "其他"];
 const TAGS = ["家用", "工作", "個人"];
 const PLATFORMS = ["蝦皮", "酷澎", "momo", "PChome", "SHEIN"];
@@ -749,16 +749,32 @@ function getTaipeiDay(timestamp) {
   return d.getDate();
 }
 
+const LOGIN_URL = "https://us-central1-jarvis-d45fd.cloudfunctions.net/familyLogin";
+
 function PasswordGate({ onUnlock }) {
   const [val, setVal] = useState("");
-  const [err, setErr] = useState(false);
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
 
-  const submit = () => {
-    if (val === FAMILY_PASSWORD) {
-      localStorage.setItem("jarvis_unlocked", "1");
+  const submit = async () => {
+    if (busy || !val) return;
+    setBusy(true); setErr("");
+    try {
+      const r = await fetch(LOGIN_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ pin: val }),
+      });
+      const data = await r.json().catch(() => ({}));
+      if (r.status === 429) { setErr(data.message || "嘗試次數太多，請稍後再試"); return; }
+      if (!r.ok || !data.token) { setErr("密語不對喔，再試一次"); return; }
+      await firebase.auth().signInWithCustomToken(data.token);
+      localStorage.removeItem("jarvis_unlocked");
       onUnlock();
-    } else {
-      setErr(true);
+    } catch (e) {
+      setErr("連線失敗，請檢查網路後再試");
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -770,12 +786,12 @@ function PasswordGate({ onUnlock }) {
         <input
           type="password"
           value={val}
-          onChange={(e) => { setVal(e.target.value); setErr(false); }}
+          onChange={(e) => { setVal(e.target.value); setErr(""); }}
           onKeyDown={(e) => e.key === "Enter" && submit()}
           placeholder="••••••"
         />
-        <div className="gate-error">{err ? "密語不對喔，再試一次" : ""}</div>
-        <button onClick={submit}>進入</button>
+        <div className="gate-error">{err}</div>
+        <button onClick={submit} disabled={busy}>{busy ? "驗證中..." : "進入"}</button>
       </div>
     </div>
   );
@@ -1916,7 +1932,8 @@ function QuickAdd({ onClose }) {
 }
 
 function App() {
-  const [unlocked, setUnlocked] = useState(localStorage.getItem("jarvis_unlocked") === "1");
+  const [unlocked, setUnlocked] = useState(null); // null=確認登入狀態中
+  useEffect(() => firebase.auth().onAuthStateChanged((u) => setUnlocked(!!u)), []);
   const [tab, setTab] = useState("home");
   const [moreTab, setMoreTab] = useState("note");
   const [query, setQuery] = useState("");
@@ -1929,6 +1946,7 @@ function App() {
     setTheme(next);
   };
 
+  if (unlocked === null) return <div className="gate"><div className="gate-card"><div className="gate-title">家庭小管家</div><div className="gate-sub">確認登入狀態中...</div></div></div>;
   if (!unlocked) return <PasswordGate onUnlock={() => setUnlocked(true)} />;
 
   const NAV = [

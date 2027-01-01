@@ -5,6 +5,7 @@ const crypto = require("crypto");
 const { createGeminiClient, friendlyGeminiError } = require("./gemini");
 const { runPriceCheck } = require("./pricewatch");
 const { isUpcomingTodo, isUpcomingNote, money } = require("./upcoming");
+const { pinHmac, verifyPin, isLockedOut, nextAttempts, ipKey } = require("./auth");
 
 admin.initializeApp();
 const db = admin.firestore();
@@ -1048,6 +1049,59 @@ const HELP_TEXT_2 = `🏠 家庭小管家 使用說明 (2/2)
 
 💻 也可以打開網頁查看完整列表與統計圖表：
 https://dukelin047.github.io/Jarvis/`;
+
+// ---------- 後台登入：家庭通關密語伺服器驗證，發 Firebase Custom Token ----------
+const SETUP_TOKEN_HASH = "12ffacd69465ff5ebe3115c5f406ee8ad29bd9e56bf2c2256b3481b87b8d87eb";
+
+function corsJson(req, res, status, body) {
+  res.set("Access-Control-Allow-Origin", "https://dukelin047.github.io");
+  res.set("Access-Control-Allow-Methods", "POST, OPTIONS");
+  res.set("Access-Control-Allow-Headers", "Content-Type, X-Setup-Token");
+  res.status(status).json(body);
+}
+
+// 一次性設定：把密語 HMAC 存進 Firestore（需 setup token，且只能設定一次）
+exports.familyAuthSetup = onRequest(async (req, res) => {
+  if (req.method === "OPTIONS") { corsJson(req, res, 204, {}); return; }
+  const token = req.get("x-setup-token") || "";
+  const tokenHash = crypto.createHash("sha256").update(String(token)).digest("hex");
+  if (tokenHash !== SETUP_TOKEN_HASH) { corsJson(req, res, 403, { error: "forbidden" }); return; }
+  const pin = req.body && req.body.pin;
+  if (!pin || typeof pin !== "string") { corsJson(req, res, 400, { error: "pin required" }); return; }
+  const ref = db.collection("settings").doc("authVerifier");
+  const snap = await ref.get();
+  if (snap.exists) { corsJson(req, res, 409, { error: "already set" }); return; }
+  await ref.set({ hmac: pinHmac(pin, LINE_CHANNEL_SECRET), createdAt: admin.firestore.FieldValue.serverTimestamp() });
+  corsJson(req, res, 200, { ok: true });
+});
+
+exports.familyLogin = onRequest(async (req, res) => {
+  if (req.method === "OPTIONS") { corsJson(req, res, 204, {}); return; }
+  if (req.method !== "POST") { corsJson(req, res, 405, { error: "method" }); return; }
+  const pin = req.body && req.body.pin;
+  if (!pin || typeof pin !== "string" || pin.length > 64) {
+    corsJson(req, res, 400, { error: "pin required" }); return;
+  }
+  const now = Date.now();
+  const attemptRef = db.collection("settings").doc("authAttempts_" + ipKey(req.ip));
+  const attemptSnap = await attemptRef.get();
+  const attempts = attemptSnap.exists ? attemptSnap.data() : null;
+  if (isLockedOut(attempts, now)) {
+    corsJson(req, res, 429, { error: "locked", message: "嘗試次數太多，請 15 分鐘後再試" });
+    return;
+  }
+  const verifierSnap = await db.collection("settings").doc("authVerifier").get();
+  const stored = verifierSnap.exists ? verifierSnap.data().hmac : null;
+  if (!verifyPin(pin, stored, LINE_CHANNEL_SECRET)) {
+    await attemptRef.set(nextAttempts(attempts, now));
+    await new Promise((r) => setTimeout(r, 800)); // 延遲防暴力猜測
+    corsJson(req, res, 401, { error: "wrong pin" });
+    return;
+  }
+  await attemptRef.delete().catch(() => {});
+  const token = await admin.auth().createCustomToken("family", { family: true });
+  corsJson(req, res, 200, { token });
+});
 
 // ---------- 一次性設定：建立底部固定選單 ----------
 exports.setupRichMenu = onRequest(async (req, res) => {
