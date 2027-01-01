@@ -1076,8 +1076,8 @@ exports.familyAuthSetup = onRequest(async (req, res) => {
         headers: { "Metadata-Flavor": "Google" },
       });
       const { access_token } = await tokenRes.json();
-      const authHeaders = { "Content-Type": "application/json", Authorization: "Bearer " + access_token };
-      const initRes = await fetch("https://identitytoolkit.googleapis.com/admin/v2/projects/jarvis-d45fd/identityPlatform:initializeAuth", {
+      const authHeaders = { "Content-Type": "application/json", Authorization: "Bearer " + access_token, "x-goog-user-project": "jarvis-d45fd" };
+      const initRes = await fetch("https://identitytoolkit.googleapis.com/v2/projects/jarvis-d45fd/identityPlatform:initializeAuth", {
         method: "POST", headers: authHeaders, body: "{}",
       });
       const initData = await initRes.json().catch(() => ({}));
