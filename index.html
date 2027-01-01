@@ -760,15 +760,18 @@ function PasswordGate({ onUnlock }) {
     if (busy || !val) return;
     setBusy(true); setErr("");
     try {
+      let user = firebase.auth().currentUser;
+      if (!user) user = (await firebase.auth().signInAnonymously()).user;
+      const idToken = await user.getIdToken();
       const r = await fetch(LOGIN_URL, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ pin: val }),
+        body: JSON.stringify({ pin: val, idToken }),
       });
       const data = await r.json().catch(() => ({}));
       if (r.status === 429) { setErr(data.message || "嘗試次數太多，請稍後再試"); return; }
-      if (!r.ok || !data.token) { setErr("密語不對喔，再試一次"); return; }
-      await firebase.auth().signInWithCustomToken(data.token);
+      if (!r.ok) { setErr("密語不對喔，再試一次"); return; }
+      await user.getIdToken(true); // 刷新取得 family claim
       localStorage.removeItem("jarvis_unlocked");
       onUnlock();
     } catch (e) {
@@ -1933,7 +1936,11 @@ function QuickAdd({ onClose }) {
 
 function App() {
   const [unlocked, setUnlocked] = useState(null); // null=確認登入狀態中
-  useEffect(() => firebase.auth().onAuthStateChanged((u) => setUnlocked(!!u)), []);
+  useEffect(() => firebase.auth().onAuthStateChanged(async (u) => {
+    if (!u) { setUnlocked(false); return; }
+    const r = await u.getIdTokenResult().catch(() => null);
+    setUnlocked(!!(r && r.claims.family));
+  }), []);
   const [tab, setTab] = useState("home");
   const [moreTab, setMoreTab] = useState("note");
   const [query, setQuery] = useState("");
