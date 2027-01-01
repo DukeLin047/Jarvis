@@ -1051,61 +1051,6 @@ const HELP_TEXT_2 = `🏠 家庭小管家 使用說明 (2/2)
 https://dukelin047.github.io/Jarvis/`;
 
 // ---------- 後台登入：家庭通關密語伺服器驗證，核准 Firebase Auth family claim ----------
-const SETUP_TOKEN_HASH = "12ffacd69465ff5ebe3115c5f406ee8ad29bd9e56bf2c2256b3481b87b8d87eb";
-
-function corsJson(req, res, status, body) {
-  res.set("Access-Control-Allow-Origin", "https://dukelin047.github.io");
-  res.set("Access-Control-Allow-Methods", "POST, OPTIONS");
-  res.set("Access-Control-Allow-Headers", "Content-Type, X-Setup-Token");
-  res.status(status).json(body);
-}
-
-function setupTokenOk(req) {
-  const token = req.get("x-setup-token") || "";
-  return crypto.createHash("sha256").update(String(token)).digest("hex") === SETUP_TOKEN_HASH;
-}
-
-// 一次性設定（需 setup token）：action=initAuth 啟用匿名登入；action=setPin 存密語 HMAC（只能一次）
-exports.familyAuthSetup = onRequest(async (req, res) => {
-  if (req.method === "OPTIONS") { corsJson(req, res, 204, {}); return; }
-  if (!setupTokenOk(req)) { corsJson(req, res, 403, { error: "forbidden" }); return; }
-  const action = req.body && req.body.action;
-  if (action === "initAuth") {
-    try {
-      const tokenRes = await fetch("http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token", {
-        headers: { "Metadata-Flavor": "Google" },
-      });
-      const { access_token } = await tokenRes.json();
-      const authHeaders = { "Content-Type": "application/json", Authorization: "Bearer " + access_token, "x-goog-user-project": "jarvis-d45fd" };
-      const initRes = await fetch("https://identitytoolkit.googleapis.com/v2/projects/jarvis-d45fd/identityPlatform:initializeAuth", {
-        method: "POST", headers: authHeaders, body: "{}",
-      });
-      const initData = await initRes.json().catch(() => ({}));
-      if (!initRes.ok && initRes.status !== 409) {
-        corsJson(req, res, initRes.status, { ok: false, stage: "initializeAuth", detail: initData });
-        return;
-      }
-      const r = await fetch("https://identitytoolkit.googleapis.com/admin/v2/projects/jarvis-d45fd/config?updateMask=signIn.anonymous.enabled", {
-        method: "PATCH",
-        headers: authHeaders,
-        body: JSON.stringify({ signIn: { anonymous: { enabled: true } } }),
-      });
-      const data = await r.json().catch(() => ({}));
-      corsJson(req, res, r.status, { ok: r.ok, detail: r.ok ? undefined : data });
-    } catch (e) {
-      corsJson(req, res, 500, { error: String(e && e.message || e) });
-    }
-    return;
-  }
-  const pin = req.body && req.body.pin;
-  if (!pin || typeof pin !== "string") { corsJson(req, res, 400, { error: "pin required" }); return; }
-  const ref = db.collection("settings").doc("authVerifier");
-  const snap = await ref.get();
-  if (snap.exists) { corsJson(req, res, 409, { error: "already set" }); return; }
-  await ref.set({ hmac: pinHmac(pin, LINE_CHANNEL_SECRET), createdAt: admin.firestore.FieldValue.serverTimestamp() });
-  corsJson(req, res, 200, { ok: true });
-});
-
 // 後台先匿名登入取得身分，再送密語+ID token；驗證通過核准 family claim
 exports.familyLogin = onRequest(async (req, res) => {
   if (req.method === "OPTIONS") { corsJson(req, res, 204, {}); return; }

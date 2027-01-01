@@ -2,32 +2,23 @@ rules_version = '2';
 
 service cloud.firestore {
   match /databases/{database}/documents {
-    match /expenses/{doc} {
-      allow read, write: if true;
+    // 後台資料：只有通過家庭通關密語驗證（family claim）的登入身分可讀寫
+    function isFamily() {
+      return request.auth != null && request.auth.token.family == true;
     }
-    match /incomes/{doc} {
-      allow read, write: if true;
-    }
-    match /todos/{doc} {
-      allow read, write: if true;
-    }
-    match /notes/{doc} {
-      allow read, write: if true;
-    }
-    match /shopping/{doc} {
-      allow read, write: if true;
-    }
-    match /priceWatch/{doc} {
-      allow read, write: if true;
-    }
-    match /priceAlerts/{doc} {
-      allow read, write: if true;
-    }
-    match /appointments/{doc} {
-      allow read, write: if true;
-    }
-    match /settings/{doc} {
-      allow read, write: if true;
-    }
+
+    match /expenses/{doc} { allow read, write: if isFamily(); }
+    match /incomes/{doc} { allow read, write: if isFamily(); }
+    match /todos/{doc} { allow read, write: if isFamily(); }
+    match /notes/{doc} { allow read, write: if isFamily(); }
+    match /shopping/{doc} { allow read, write: if isFamily(); }
+    match /priceWatch/{doc} { allow read, write: if isFamily(); }
+    match /priceAlerts/{doc} { allow read, write: if isFamily(); }
+    match /appointments/{doc} { allow read, write: if isFamily(); }
+
+    // settings（含密語驗證值、登入嘗試紀錄、群組設定）僅 Cloud Functions 可存取
+    match /settings/{doc} { allow read, write: if false; }
+
+    match /{document=**} { allow read, write: if false; }
   }
 }
