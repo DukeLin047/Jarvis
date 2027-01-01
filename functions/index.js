@@ -1051,6 +1051,13 @@ const HELP_TEXT_2 = `🏠 家庭小管家 使用說明 (2/2)
 https://dukelin047.github.io/Jarvis/`;
 
 // ---------- 後台登入：家庭通關密語伺服器驗證，核准 Firebase Auth family claim ----------
+function corsJson(req, res, status, body) {
+  res.set("Access-Control-Allow-Origin", "https://dukelin047.github.io");
+  res.set("Access-Control-Allow-Methods", "POST, OPTIONS");
+  res.set("Access-Control-Allow-Headers", "Content-Type");
+  res.status(status).json(body);
+}
+
 // 後台先匿名登入取得身分，再送密語+ID token；驗證通過核准 family claim
 exports.familyLogin = onRequest(async (req, res) => {
   if (req.method === "OPTIONS") { corsJson(req, res, 204, {}); return; }
