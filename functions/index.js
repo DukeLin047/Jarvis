@@ -1077,9 +1077,14 @@ exports.familyAuthSetup = onRequest(async (req, res) => {
       });
       const { access_token } = await tokenRes.json();
       const authHeaders = { "Content-Type": "application/json", Authorization: "Bearer " + access_token };
-      await fetch("https://identitytoolkit.googleapis.com/admin/v2/projects/jarvis-d45fd/identityPlatform:initializeAuth", {
+      const initRes = await fetch("https://identitytoolkit.googleapis.com/admin/v2/projects/jarvis-d45fd/identityPlatform:initializeAuth", {
         method: "POST", headers: authHeaders, body: "{}",
-      }).catch(() => {});
+      });
+      const initData = await initRes.json().catch(() => ({}));
+      if (!initRes.ok && initRes.status !== 409) {
+        corsJson(req, res, initRes.status, { ok: false, stage: "initializeAuth", detail: initData });
+        return;
+      }
       const r = await fetch("https://identitytoolkit.googleapis.com/admin/v2/projects/jarvis-d45fd/config?updateMask=signIn.anonymous.enabled", {
         method: "PATCH",
         headers: authHeaders,
