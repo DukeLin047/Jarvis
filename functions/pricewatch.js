@@ -1,5 +1,4 @@
-// 免費程式盯價：不用 LLM，排程每 5 分鐘跑，程式內分層頻率
-// momo / PChome 每 5 分鐘；蝦皮 / 酷澎 / SHEIN 每小時（防封鎖）
+// 免費程式盯價：不用 LLM，排程每小時跑，所有平台每小時檢查一次（降低被擋風險）
 // 價格來源：BigGo 比價站公開搜尋頁（彙整蝦皮/momo/PChome/酷澎），
 // 各平台官網直接抓取多被擋（403/404 實測），SHEIN 直接嘗試公開頁。
 // 只通報不下單；抓不到就如實標記 blocked / not_found，不編價格。
@@ -8,8 +7,8 @@ const UA =
 "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36";
 
 const PLATFORM_INTERVAL_MS = {
-momo: 5 * 60 * 1000,
-PChome: 5 * 60 * 1000,
+momo: 60 * 60 * 1000,
+PChome: 60 * 60 * 1000,
 "蝦皮": 60 * 60 * 1000,
 "酷澎": 60 * 60 * 1000,
 SHEIN: 60 * 60 * 1000,

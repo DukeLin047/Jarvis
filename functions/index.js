@@ -950,10 +950,10 @@ async function handlePriceAlertToggle(text, groupId, replyToken) {
 }
 
 // ---------- 免費程式盯價（不用 LLM） ----------
-// 排程每 5 分鐘；程式內分層：momo/PChome 每 5 分鐘，蝦皮/酷澎/SHEIN 每小時。
+// 排程每小時；所有平台每小時檢查一次。
 // 達標才寫 priceAlerts 並即時推播到已註冊「盯價通知 開」的群組。
 exports.priceWatchCheck = onSchedule(
-  { schedule: "every 5 minutes", timeZone: "Asia/Taipei", timeoutSeconds: 300 },
+  { schedule: "every 1 hours", timeZone: "Asia/Taipei", timeoutSeconds: 300 },
   async () => {
     const summary = await runPriceCheck(db, pushMessage);
     console.log("priceWatchCheck", JSON.stringify({
@@ -1023,7 +1023,7 @@ const HELP_TEXT_2 = `🏠 家庭小管家 使用說明 (2/2)
 ・提醒 → 查看目前設定
 
 【💸 盯價通知】
-・盯價通知 開 → 達標馬上在這個群組通知+購買連結
+・盯價通知 開 → 每小時檢查，達標馬上在這個群組通知+購買連結
 ・盯價通知 關 → 關閉
 ・盯價 → 立即檢查一次各平台價格
 
