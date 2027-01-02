@@ -1132,6 +1132,69 @@ function CmdCard({ syntax, example }) {
   );
 }
 
+const CHANGE_PIN_URL = "https://us-central1-jarvis-d45fd.cloudfunctions.net/changePin";
+
+function ChangePinTab() {
+  const [oldPin, setOldPin] = useState("");
+  const [newPin, setNewPin] = useState("");
+  const [confirmPin, setConfirmPin] = useState("");
+  const [msg, setMsg] = useState("");
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const submit = async () => {
+    if (busy) return;
+    setMsg(""); setErr("");
+    if (!oldPin) { setErr("請輸入舊密語"); return; }
+    if (newPin.length < 6) { setErr("新密語至少要 6 碼"); return; }
+    if (newPin === oldPin) { setErr("新密語不可與舊密語相同"); return; }
+    if (newPin !== confirmPin) { setErr("兩次輸入的新密語不一樣"); return; }
+    setBusy(true);
+    try {
+      const user = firebase.auth().currentUser;
+      if (!user) { setErr("登入狀態已失效，請重新整理後登入再試"); return; }
+      const idToken = await user.getIdToken();
+      const r = await fetch(CHANGE_PIN_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ oldPin, newPin, idToken }),
+      });
+      const data = await r.json().catch(() => ({}));
+      if (!r.ok) { setErr(data.message || "更換失敗，請再試一次"); return; }
+      setOldPin(""); setNewPin(""); setConfirmPin("");
+      setMsg("✅ 通關密語已更換，舊密語立即失效。這台裝置維持登入；其他家人裝置最晚 1 小時內會需要用新密語重新登入，記得告訴家人新密語。");
+    } catch (e) {
+      setErr("連線失敗，請檢查網路後再試");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div>
+      <div className="help-section">
+        <div className="help-section-title">🔐 更換通關密語</div>
+        <div className="help-note">輸入舊密語和新密語（至少 6 碼）即可更換。更換後舊密語立即失效，其他家人裝置需要用新密語重新登入。</div>
+        <div className="edit-form" style={{ marginTop: 12 }}>
+          <input type="password" value={oldPin} placeholder="舊密語"
+            onChange={(e) => { setOldPin(e.target.value); setErr(""); }} />
+          <input type="password" value={newPin} placeholder="新密語（至少 6 碼）"
+            onChange={(e) => { setNewPin(e.target.value); setErr(""); }} />
+          <input type="password" value={confirmPin} placeholder="再輸入一次新密語"
+            onChange={(e) => { setConfirmPin(e.target.value); setErr(""); }}
+            onKeyDown={(e) => e.key === "Enter" && submit()} />
+          <div className="gate-error">{err}</div>
+          {msg && <div className="help-note">{msg}</div>}
+          <button className="btn-save" onClick={submit} disabled={busy}
+            style={{ padding: "12px", borderRadius: 12, border: "none", fontWeight: 800, cursor: "pointer" }}>
+            {busy ? "更換中..." : "更換通關密語"}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function HelpTab() {
   return (
     <div>
@@ -1990,9 +2053,10 @@ function App() {
                   <button className={`chip ${moreTab==="note"?"active":""}`} onClick={() => setMoreTab("note")}>📝 備忘</button>
                   <button className={`chip ${moreTab==="price"?"active":""}`} onClick={() => setMoreTab("price")}>💸 比價清單</button>
                   <button className={`chip ${moreTab==="appt"?"active":""}`} onClick={() => setMoreTab("appt")}>🏥 回診</button>
+                  <button className={`chip ${moreTab==="pin"?"active":""}`} onClick={() => setMoreTab("pin")}>🔐 密語</button>
                   <button className={`chip ${moreTab==="help"?"active":""}`} onClick={() => setMoreTab("help")}>說明</button>
                 </div>
-                {moreTab === "note" ? <NoteTab /> : moreTab === "price" ? <PriceWatchTab /> : moreTab === "appt" ? <AppointmentTab /> : <HelpTab />}
+                {moreTab === "note" ? <NoteTab /> : moreTab === "price" ? <PriceWatchTab /> : moreTab === "appt" ? <AppointmentTab /> : moreTab === "pin" ? <ChangePinTab /> : <HelpTab />}
               </div>
             )}
           </React.Fragment>

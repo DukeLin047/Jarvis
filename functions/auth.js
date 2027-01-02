@@ -38,8 +38,17 @@ function nextAttempts(attempts, now) {
   return { fails: (attempts.fails || 0) + 1, firstFailAt: attempts.firstFailAt };
 }
 
+// 更換密語的新密語規則：至少 6 碼、至多 64 碼、不可與舊密語相同
+function validateNewPin(oldPin, newPin) {
+  if (!newPin || typeof newPin !== "string") return "新密語不可空白";
+  if (newPin.length < 6) return "新密語至少要 6 碼";
+  if (newPin.length > 64) return "新密語太長（最多 64 碼）";
+  if (newPin === oldPin) return "新密語不可與舊密語相同";
+  return null;
+}
+
 function ipKey(ip) {
   return crypto.createHash("sha256").update("ip:" + String(ip || "unknown")).digest("hex").slice(0, 32);
 }
 
-module.exports = { pinHmac, verifyPin, isLockedOut, nextAttempts, ipKey, MAX_FAILS, WINDOW_MS };
+module.exports = { pinHmac, verifyPin, validateNewPin, isLockedOut, nextAttempts, ipKey, MAX_FAILS, WINDOW_MS };

@@ -5,7 +5,7 @@ const crypto = require("crypto");
 const { createGeminiClient, friendlyGeminiError } = require("./gemini");
 const { runPriceCheck } = require("./pricewatch");
 const { isUpcomingTodo, isUpcomingNote, money } = require("./upcoming");
-const { pinHmac, verifyPin, isLockedOut, nextAttempts, ipKey } = require("./auth");
+const { pinHmac, verifyPin, validateNewPin, isLockedOut, nextAttempts, ipKey } = require("./auth");
 
 admin.initializeApp();
 const db = admin.firestore();
@@ -1092,6 +1092,69 @@ exports.familyLogin = onRequest(async (req, res) => {
   await attemptRef.delete().catch(() => {});
   await admin.auth().setCustomUserClaims(decoded.uid, { family: true });
   corsJson(req, res, 200, { ok: true });
+});
+
+// ---------- 後台更換通關密語：已登入（family claim）＋驗舊密語才可換 ----------
+// 更換後舊密語立即失效；其他已登入裝置的 family claim 會被撤銷，
+// 需用新密語重新登入（已發出的 ID token 最多再有效 1 小時）。
+exports.changePin = onRequest(async (req, res) => {
+  if (req.method === "OPTIONS") { corsJson(req, res, 204, {}); return; }
+  if (req.method !== "POST") { corsJson(req, res, 405, { error: "method" }); return; }
+  const oldPin = req.body && req.body.oldPin;
+  const newPin = req.body && req.body.newPin;
+  const idToken = req.body && req.body.idToken;
+  if (!oldPin || typeof oldPin !== "string" || oldPin.length > 64 || !idToken) {
+    corsJson(req, res, 400, { error: "oldPin and idToken required" }); return;
+  }
+  const pinError = validateNewPin(oldPin, newPin);
+  if (pinError) { corsJson(req, res, 400, { error: "invalid new pin", message: pinError }); return; }
+  let decoded;
+  try {
+    decoded = await admin.auth().verifyIdToken(idToken);
+  } catch (e) {
+    corsJson(req, res, 401, { error: "invalid idToken" }); return;
+  }
+  if (!decoded.family) {
+    corsJson(req, res, 403, { error: "not logged in", message: "請先登入後台再更換密語" }); return;
+  }
+  const now = Date.now();
+  const attemptRef = db.collection("settings").doc("authAttempts_" + ipKey(req.ip));
+  const attemptSnap = await attemptRef.get();
+  const attempts = attemptSnap.exists ? attemptSnap.data() : null;
+  if (isLockedOut(attempts, now)) {
+    corsJson(req, res, 429, { error: "locked", message: "嘗試次數太多，請 15 分鐘後再試" });
+    return;
+  }
+  const verifierRef = db.collection("settings").doc("authVerifier");
+  const verifierSnap = await verifierRef.get();
+  const stored = verifierSnap.exists ? verifierSnap.data().hmac : null;
+  if (!verifyPin(oldPin, stored, LINE_CHANNEL_SECRET)) {
+    await attemptRef.set(nextAttempts(attempts, now));
+    await new Promise((r) => setTimeout(r, 800)); // 延遲防暴力猜測
+    corsJson(req, res, 401, { error: "wrong pin", message: "舊密語不對喔，再試一次" });
+    return;
+  }
+  await verifierRef.set({ hmac: pinHmac(newPin, LINE_CHANNEL_SECRET), updatedAt: now }, { merge: true });
+  await attemptRef.delete().catch(() => {});
+  // 撤銷其他裝置的 family claim，讓它們用新密語重新登入（本裝置維持登入）
+  let revoked = 0;
+  try {
+    let pageToken;
+    do {
+      const page = await admin.auth().listUsers(1000, pageToken);
+      for (const u of page.users) {
+        if (u.uid !== decoded.uid && u.customClaims && u.customClaims.family) {
+          await admin.auth().setCustomUserClaims(u.uid, {});
+          await admin.auth().revokeRefreshTokens(u.uid).catch(() => {});
+          revoked++;
+        }
+      }
+      pageToken = page.pageToken;
+    } while (pageToken);
+  } catch (e) {
+    console.error("changePin revoke other devices failed:", e.message);
+  }
+  corsJson(req, res, 200, { ok: true, revoked });
 });
 
 // ---------- 一次性設定：建立底部固定選單 ----------
