@@ -1670,7 +1670,8 @@ function PriceWatchTab() {
               <div className="item-meta" key={a.id} style={{ marginTop: 6 }}>
                 💸 {a.brand ? `${a.brand} ` : ""}{a.name}｜{a.platform} ${Number(a.price).toLocaleString()}
                 {a.reason ? `（${a.reason}）` : ""}｜{formatDate(a.timestamp)}
-                {a.url && <> <a href={a.url} target="_blank" rel="noreferrer">看商品</a></>}
+                {a.suspicious && <> ⚠️ 疑似零件價/標錯，請點連結確認</>}
+                {a.url && <> <a href={a.url} target="_blank" rel="noreferrer">購買連結</a></>}
               </div>
             ))}
           </div>
@@ -1755,7 +1756,8 @@ function PriceWatchTab() {
             )}
             {d.lastSuspicious && (
               <div className="item-meta" style={{ marginTop: 4 }}>
-                ⚠️ 疑似假低價未通報：{d.lastSuspicious.platform} ${Number(d.lastSuspicious.price).toLocaleString()}（{d.lastSuspicious.reason}）
+                ⚠️ 疑似假低價已通報：{d.lastSuspicious.platform} ${Number(d.lastSuspicious.price).toLocaleString()}（{d.lastSuspicious.reason}，請點連結確認）
+                {d.lastSuspicious.url && <> <a href={d.lastSuspicious.url} target="_blank" rel="noreferrer">購買連結</a></>}
               </div>
             )}
           </div>

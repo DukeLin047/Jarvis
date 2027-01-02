@@ -170,7 +170,7 @@ const mid = Math.floor(s.length / 2);
 return s.length % 2? s[mid]: (s[mid - 1] + s[mid]) / 2;
 }
 
-// 達標判斷；回傳 alert 物件或 null。suspicious 不通報。
+// 達標判斷；回傳 alert 物件或 null。疑似假低價也通報（suspicious 標示，不攔）。
 function evaluateAlert(item, lastCheck) {
 const oks = [];
 for (const [platform, v] of Object.entries(lastCheck)) {
@@ -182,17 +182,17 @@ if (!oks.length) return null;
 oks.sort((a, b) => a.price - b.price);
 const best = oks[0];
 const target = Number(item.targetPrice) || null;
-// 假低價防護：低於期望價 40% 以上（<60%）疑似零件/標錯，不通報；
-// 但若下一個候選價合理且達標，照常通報並註明已排除假低價。
-if (target && best.price < target * 0.6) {
-const rest = oks.filter((x) => x.price >= target * 0.6);
-if (rest.length && rest[0].price <= target) {
-return Object.assign({}, rest[0], { reason: "已達期望價 $" + target + "（已排除疑似假低價 $" + best.price + "）" });
-}
-return Object.assign({ suspicious: true }, best, { reason: "低於期望價 $" + target + " 過多，疑似零件價或標錯" });
-}
+// 只要低於（或等於）期望價就通報；低於期望價 40% 以上（<60%）
+// 疑似零件/標錯，標 suspicious 警告但不攔，Lin 自己點連結判斷。
 if (target) {
-if (best.price <= target) return Object.assign({}, best, { reason: "已達期望價 $" + target });
+if (best.price <= target) {
+const suspicious = best.price < target * 0.6;
+return Object.assign({ suspicious }, best, {
+reason: suspicious
+? "低於期望價 $" + target + " 過多，疑似零件價或標錯"
+: "已達期望價 $" + target,
+});
+}
 return null;
 }
 const platformBest = {};
@@ -223,8 +223,9 @@ return `💸 盯價達標！\n\n` +
 `平台：${alert.platform}\n` +
 `價格：$${alert.price.toLocaleString()}\n` +
 (target ? `你的期望價：$${target.toLocaleString()}\n` : "") +
-`${alert.reason}\n\n` +
-`🔗 購買連結\n${alert.url || "（無連結）"}\n\n` +
+`${alert.reason}\n` +
+(alert.suspicious ? `⚠️ 疑似零件價/標錯，請點連結確認\n` : "") +
+`\n🔗 購買連結\n${alert.url || "（無連結）"}\n\n` +
 `偵測時間：${time}`;
 }
 
@@ -268,7 +269,10 @@ platform: alert.platform, price: alert.price, title: alert.title || "",
 url: alert.url || "", reason: alert.reason, at: new Date(now),
 };
 summary.suspicious.push({ name: item.name,...update.lastSuspicious});
-} else if (alert) {
+} else {
+update.lastSuspicious = null;
+}
+if (alert) {
 const alertKey = `${alert.platform}:${alert.price}`;
 const prevAlert = item.lastAlerted || {};
 const prevMs = prevAlert.at?.toMillis? prevAlert.at.toMillis()
@@ -285,6 +289,7 @@ targetPrice: Number(item.targetPrice) || null,
 title: alert.title || "",
 url: alert.url || "",
 reason: alert.reason,
+suspicious: !!alert.suspicious,
 createdAt: new Date(now),
 timestamp: new Date(now),
 };

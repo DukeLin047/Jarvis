@@ -1406,7 +1406,7 @@ exports.lineWebhook = onRequest(async (req, res) => {
             return `🔎 ${it.brand ? it.brand + " " : ""}${it.name}\n　　${parts.join("｜") || "尚未檢查"}`;
           });
           const alertText = summary.alerts.length
-            ? `\n\n💸 達標\n${summary.alerts.map((a) => `・${a.name}\n　　${a.platform} ${money(a.price)}`).join("\n")}`
+            ? `\n\n💸 達標\n${summary.alerts.map((a) => `・${a.name}\n　　${a.platform} ${money(a.price)}${a.suspicious ? "\n　　⚠️ 疑似零件價/標錯，請點連結確認" : ""}\n　　🔗 購買連結\n　　${a.url || "（無連結）"}`).join("\n\n")}`
             : "";
           await replyMessage(replyToken,
             (lines.length ? `💸 盯價檢查完成\n\n${lines.join("\n\n")}` : "💸 盯價\n\n比價清單是空的，先到後台新增監測商品。") + alertText);
