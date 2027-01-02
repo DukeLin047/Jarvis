@@ -3,7 +3,7 @@ const { onSchedule } = require("firebase-functions/v2/scheduler");
 const admin = require("firebase-admin");
 const crypto = require("crypto");
 const { createGeminiClient, friendlyGeminiError } = require("./gemini");
-const { runPriceCheck } = require("./pricewatch");
+const { runPriceCheck, normalizeUrl } = require("./pricewatch");
 const { isUpcomingTodo, isUpcomingNote, money } = require("./upcoming");
 const { pinHmac, verifyPin, validateNewPin, isLockedOut, nextAttempts, ipKey } = require("./auth");
 
@@ -69,17 +69,22 @@ async function replyMessages(replyToken, texts) {
   });
 }
 
-async function pushMessage(to, text) {
+async function pushMessage(to, text, buttons) {
+  const message = { type: "text", text: text.slice(0, 4900) };
+  const items = (buttons || []).slice(0, 13).map((b) => ({
+    type: "action",
+    action: b.data.startsWith("text:")
+      ? { type: "message", label: b.label.slice(0, 20), text: b.data.slice(5) }
+      : { type: "postback", label: b.label.slice(0, 20), data: b.data, displayText: b.displayText || b.label },
+  }));
+  if (items.length > 0) message.quickReply = { items };
   await fetch("https://api.line.me/v2/bot/message/push", {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
       Authorization: `Bearer ${LINE_CHANNEL_ACCESS_TOKEN}`,
     },
-    body: JSON.stringify({
-      to,
-      messages: [{ type: "text", text: text.slice(0, 4900) }],
-    }),
+    body: JSON.stringify({ to, messages: [message] }),
   });
 }
 
@@ -950,6 +955,87 @@ async function handlePriceAlertToggle(text, groupId, replyToken) {
     : "💸 盯價通知：未開啟\n\n開啟請輸入「盯價通知 開」，達標會馬上在這個群組通知並附購買連結。");
 }
 
+// ---------- 盯價忽略網址 ----------
+// 通報按鈕「🚫 這個網址不要再傳」→ 記錄忽略，之後同網址不再通報。
+async function handlePriceIgnorePostback(data, actor, replyToken) {
+  if (data.startsWith("pwignore:")) {
+    const alertId = data.slice("pwignore:".length);
+    const alertDoc = await db.collection("priceAlerts").doc(alertId).get();
+    if (!alertDoc.exists) {
+      await replyMessage(replyToken, "🚫 這筆通報已不存在，無法忽略");
+      return true;
+    }
+    const a = alertDoc.data();
+    const normalizedUrl = normalizeUrl(a.url);
+    if (!normalizedUrl) {
+      await replyMessage(replyToken, "🚫 這筆通報沒有購買網址，無法忽略");
+      return true;
+    }
+    const dup = await db.collection("priceWatchIgnore")
+      .where("normalizedUrl", "==", normalizedUrl).limit(1).get();
+    let ignoreId;
+    if (dup.empty) {
+      const ref = await db.collection("priceWatchIgnore").add({
+        url: a.url || "",
+        normalizedUrl,
+        watchId: a.watchId || "",
+        name: a.name || "",
+        brand: a.brand || "",
+        platform: a.platform || "",
+        price: a.price || null,
+        ignoredById: actor?.id || "",
+        ignoredByName: actor?.name || "",
+        createdAt: new Date(),
+        timestamp: new Date(),
+      });
+      ignoreId = ref.id;
+    } else {
+      ignoreId = dup.docs[0].id;
+    }
+    await replyQuick(replyToken,
+      `🚫 已忽略，之後這個網址不再通報\n\n🛍️ ${a.brand ? a.brand + " " : ""}${a.name}\n平台：${a.platform}\n\n其他網址的低價照常通報。\n想恢復請按下面按鈕，或輸入「盯價忽略清單」`,
+      [{ label: "↩️ 取消忽略", data: `pwunignore:${ignoreId}`, displayText: "↩️ 取消忽略" }]);
+    return true;
+  }
+  if (data.startsWith("pwunignore:")) {
+    const ignoreId = data.slice("pwunignore:".length);
+    const doc = await db.collection("priceWatchIgnore").doc(ignoreId).get();
+    if (!doc.exists) {
+      await replyMessage(replyToken, "↩️ 這筆忽略已不存在（可能已取消）");
+      return true;
+    }
+    const d = doc.data();
+    await doc.ref.delete();
+    await replyMessage(replyToken,
+      `↩️ 已取消忽略\n\n🛍️ ${d.brand ? d.brand + " " : ""}${d.name}\n平台：${d.platform}\n\n之後這個網址達標會再通報。`);
+    return true;
+  }
+  return false;
+}
+
+async function handlePriceIgnoreList(replyToken) {
+  const snap = await db.collection("priceWatchIgnore").get();
+  if (snap.empty) {
+    await replyMessage(replyToken, "🚫 盯價忽略清單\n\n目前沒有忽略任何網址。\n通報時按「🚫 這個網址不要再傳」就會加進來。");
+    return;
+  }
+  const docs = snap.docs.slice().sort((x, y) =>
+    (y.data().timestamp?.toMillis?.() || 0) - (x.data().timestamp?.toMillis?.() || 0)).slice(0, 13);
+  const lines = docs.map((doc, i) => {
+    const d = doc.data();
+    const url = String(d.url || "");
+    const short = url.length > 60 ? url.slice(0, 60) + "…" : url;
+    return `${i + 1}. ${d.brand ? d.brand + " " : ""}${d.name}｜${d.platform}\n　　${short}`;
+  });
+  await replyQuick(replyToken,
+    `🚫 盯價忽略清單（${snap.size} 筆）\n\n${lines.join("\n\n")}\n\n按下面按鈕可取消忽略，之後達標會再通報。`,
+    docs.map((doc, i) => ({
+      label: `↩️ 取消忽略 ${i + 1}`,
+      data: `pwunignore:${doc.id}`,
+      displayText: `↩️ 取消忽略 ${i + 1}`,
+    })));
+}
+
 // ---------- 免費程式盯價（不用 LLM） ----------
 // 排程每小時；所有平台每小時檢查一次。
 // 達標才寫 priceAlerts 並即時推播到已註冊「盯價通知 開」的群組。
@@ -1027,6 +1113,8 @@ const HELP_TEXT_2 = `🏠 家庭小管家 使用說明 (2/2)
 ・盯價通知 開 → 每小時檢查，達標馬上在這個群組通知+購買連結
 ・盯價通知 關 → 關閉
 ・盯價 → 立即檢查一次各平台價格
+・通報按「🚫 這個網址不要再傳」→ 之後同網址不再通報
+・盯價忽略清單 → 查看/取消忽略
 
 【🛒 採買清單】
 ・採買 尿布 → 加入清單（或直接說「尿布快沒了」）
@@ -1303,6 +1391,7 @@ exports.lineWebhook = onRequest(async (req, res) => {
         const groupId = getGroupId(event.source);
         try {
           const actor = await getActor(event.source);
+          if (await handlePriceIgnorePostback(event.postback.data, actor, event.replyToken)) return;
           const handled = await phase1.routePostback(event.postback.data, groupId, actor, event.replyToken);
           if (!handled) await phase2.routePostback(event.postback.data, groupId, actor, event.replyToken);
         } catch (err) {
@@ -1391,6 +1480,8 @@ exports.lineWebhook = onRequest(async (req, res) => {
           await handleAddNote(text.slice(2).trim(), groupId, actor, replyToken);
         } else if (text.startsWith("提醒")) {
           await handleSetReminder(text.slice(2).trim(), groupId, replyToken);
+        } else if (text === "盯價忽略清單" || text === "忽略清單") {
+          await handlePriceIgnoreList(replyToken);
         } else if (text.startsWith("盯價通知")) {
           await handlePriceAlertToggle(text.slice(4).trim(), groupId, replyToken);
         } else if (text === "盯價" || text === "比價" || text === "盯價檢查") {
@@ -1408,8 +1499,13 @@ exports.lineWebhook = onRequest(async (req, res) => {
           const alertText = summary.alerts.length
             ? `\n\n💸 達標\n${summary.alerts.map((a) => `・${a.name}\n　　${a.platform} ${money(a.price)}${a.suspicious ? "\n　　⚠️ 疑似零件價/標錯，請點連結確認" : ""}\n　　🔗 購買連結\n　　${a.url || "（無連結）"}`).join("\n\n")}`
             : "";
-          await replyMessage(replyToken,
-            (lines.length ? `💸 盯價檢查完成\n\n${lines.join("\n\n")}` : "💸 盯價\n\n比價清單是空的，先到後台新增監測商品。") + alertText);
+          await replyQuick(replyToken,
+            (lines.length ? `💸 盯價檢查完成\n\n${lines.join("\n\n")}` : "💸 盯價\n\n比價清單是空的，先到後台新增監測商品。") + alertText,
+            summary.alerts.filter((a) => a.id && a.url).map((a) => ({
+              label: "🚫 這個網址不要再傳",
+              data: `pwignore:${a.id}`,
+              displayText: "🚫 這個網址不要再傳",
+            })));
         } else if (await phase2.routeText(text, groupId, await getActor(event.source), replyToken)) {
           // 全域搜尋（搜尋 關鍵字）
         } else if (await phase1Route(text, event, replyToken)) {

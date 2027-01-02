@@ -14,6 +14,7 @@ service cloud.firestore {
     match /shopping/{doc} { allow read, write: if isFamily(); }
     match /priceWatch/{doc} { allow read, write: if isFamily(); }
     match /priceAlerts/{doc} { allow read, write: if isFamily(); }
+    match /priceWatchIgnore/{doc} { allow read, write: if isFamily(); }
     match /appointments/{doc} { allow read, write: if isFamily(); }
 
     // settings（含密語驗證值、登入嘗試紀錄、群組設定）僅 Cloud Functions 可存取

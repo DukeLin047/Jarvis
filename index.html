@@ -1595,6 +1595,7 @@ function AppointmentTab() {
 function PriceWatchTab() {
   const items = useCollection("priceWatch");
   const alerts = useCollection("priceAlerts");
+  const ignores = useCollection("priceWatchIgnore");
   const blank = { name: "", targetPrice: "", brand: "", spec: "", qty: 1, platforms: [...PLATFORMS], note: "", enabled: true };
   const [form, setForm] = useState(blank);
   const [editingId, setEditingId] = useState(null);
@@ -1769,6 +1770,27 @@ function PriceWatchTab() {
           </div>
         </div>
       ))}
+      {ignores && ignores.length > 0 && (
+        <div className="item-card" style={{ marginTop: 14 }}>
+          <div style={{ flex: 1 }}>
+            <div className="item-name">🚫 已忽略網址（{ignores.length}）</div>
+            <div className="item-meta" style={{ marginTop: 4 }}>這些網址達標也不再通報；取消忽略後恢復。</div>
+            {ignores.slice().sort((a, b) => (b.timestamp?.toMillis?.() || 0) - (a.timestamp?.toMillis?.() || 0)).map((g) => (
+              <div className="item-meta" key={g.id} style={{ marginTop: 8 }}>
+                🛍️ {g.brand ? `${g.brand} ` : ""}{g.name}｜{g.platform}
+                {g.ignoredByName ? `｜👤 ${g.ignoredByName}` : ""}
+                {g.url && <> <a href={g.url} target="_blank" rel="noreferrer">購買連結</a></>}
+                {" "}
+                <button className="chip" style={{ minHeight: 36 }}
+                  onClick={async () => {
+                    if (!window.confirm(`取消忽略「${g.name}」這個網址？之後達標會再通報。`)) return;
+                    await db.collection("priceWatchIgnore").doc(g.id).delete();
+                  }}>↩️ 取消忽略</button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

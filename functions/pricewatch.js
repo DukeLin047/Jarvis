@@ -33,6 +33,26 @@ function normalize(s) {
 return String(s || "").toLowerCase().replace(/[\s\-_/()（）\[\]]/g, "");
 }
 
+// 網址正規化（忽略清單比對用）：去追蹤參數、統一 host 小寫、去尾斜線
+const TRACKING_PARAMS = /^(utm_|fbclid|gclid|dclid|msclkid|sp_atk|xptdk|atclid|_branch|igshid|mc_cid|mc_eid|ref_|source$|campaign$)/i;
+function normalizeUrl(raw) {
+const u = String(raw || "").trim();
+if (!u) return "";
+try {
+const url = new URL(u);
+url.hostname = url.hostname.toLowerCase();
+url.hash = "";
+for (const k of [...url.searchParams.keys()]) {
+if (TRACKING_PARAMS.test(k)) url.searchParams.delete(k);
+}
+let out = url.toString();
+if (out.endsWith("/")) out = out.slice(0, -1);
+return out;
+} catch (e) {
+return u;
+}
+}
+
 // 商品名拆 token：英數詞與中文詞都要出現在標題裡
 function nameTokens(item) {
 const raw = `${item.brand || ""} ${item.name || ""}`;
@@ -171,14 +191,19 @@ return s.length % 2? s[mid]: (s[mid - 1] + s[mid]) / 2;
 }
 
 // 達標判斷；回傳 alert 物件或 null。疑似假低價也通報（suspicious 標示，不攔）。
-function evaluateAlert(item, lastCheck) {
+function evaluateAlert(item, lastCheck, ignoredUrls) {
 const oks = [];
 for (const [platform, v] of Object.entries(lastCheck)) {
 if (!v || v.status !== "ok" || !(v.price > 0)) continue;
 const cands = Array.isArray(v.candidates) && v.candidates.length ? v.candidates : [v];
 for (const c of cands) oks.push({ platform, price: c.price, title: c.title, url: c.url });
 }
-if (!oks.length) return null;
+// 已忽略的網址不再通報；同商品其他網址照常（次低候選會被選上）
+const filtered = ignoredUrls && ignoredUrls.size
+? oks.filter((x) => !ignoredUrls.has(normalizeUrl(x.url)))
+: oks;
+if (!filtered.length) return null;
+if (filtered !== oks) { oks.length = 0; oks.push(...filtered); }
 oks.sort((a, b) => a.price - b.price);
 const best = oks[0];
 const target = Number(item.targetPrice) || null;
@@ -233,6 +258,11 @@ return `💸 盯價達標！\n\n` +
 async function runPriceCheck(db, pushMessage, opts = {}) {
 const now = Date.now();
 const snap = await db.collection("priceWatch").where("enabled", "==", true).get();
+let ignoredUrls = new Set();
+try {
+const igSnap = await db.collection("priceWatchIgnore").get();
+ignoredUrls = new Set(igSnap.docs.map((d) => d.data().normalizedUrl).filter(Boolean));
+} catch (e) { /* 忽略清單讀不到時照常通報，不擋流程 */ }
 const summary = { items: snap.size, checked: 0, alerts: [], suspicious: [], skipped: 0};
 
 for (const doc of snap.docs) {
@@ -260,7 +290,7 @@ lastCheck[p] = {...results[p], checkedAt: new Date(now)};
 }
 summary.checked++;
 
-const alert = evaluateAlert(item, lastCheck);
+const alert = evaluateAlert(item, lastCheck, ignoredUrls);
 const update = { lastCheck, lastCheckedAt: new Date(now)};
 
 if (alert && alert.suspicious) {
@@ -293,7 +323,8 @@ suspicious: !!alert.suspicious,
 createdAt: new Date(now),
 timestamp: new Date(now),
 };
-await db.collection("priceAlerts").add(alertDoc);
+const alertRef = await db.collection("priceAlerts").add(alertDoc);
+alertDoc.id = alertRef.id;
 update.lastAlerted = { key: alertKey, at: new Date(now)};
 summary.alerts.push(alertDoc);
 
@@ -303,7 +334,13 @@ const settingsSnap = await db.collection("settings")
 .where("priceAlertEnabled", "==", true).get();
 const text = buildAlertText(item, alert, now);
 for (const s of settingsSnap.docs) {
-try { await pushMessage(s.id, text);} catch (e) { /* 推播失敗不擋流程 */}
+try {
+await pushMessage(s.id, text, [{
+label: "🚫 這個網址不要再傳",
+data: `pwignore:${alertDoc.id}`,
+displayText: "🚫 這個網址不要再傳",
+}]);
+} catch (e) { /* 推播失敗不擋流程 */}
 }
 summary.pushedTo = settingsSnap.size;
 }
@@ -314,4 +351,4 @@ await doc.ref.update(update);
 return summary;
 }
 
-module.exports = { runPriceCheck, parseBiggo, titleMatches, evaluateAlert, buildAlertText, PLATFORM_INTERVAL_MS};
+module.exports = { runPriceCheck, parseBiggo, titleMatches, evaluateAlert, buildAlertText, normalizeUrl, PLATFORM_INTERVAL_MS};
